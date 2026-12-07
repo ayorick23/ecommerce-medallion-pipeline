@@ -422,9 +422,9 @@ Cada decisión de diseño no trivial vive como archivo independiente en
 | [0012](0012-idempotencia-bronze-reemplazo-atomico-particion.md) | Idempotencia en Bronze: reemplazo atómico de la partición | Aceptada — parcialmente superada por 0015 (mecanismo de escritura) |
 | [0013](0013-batch-hash-contenido-canonico.md) | `batch_hash`: SHA-256 del contenido canónico del batch | Aceptada — parcialmente superada por 0014 (serialización) |
 | [0014](0014-batch-hash-codificacion-prefijo-longitud.md) | `batch_hash`: codificación canónica con prefijo de longitud | Aceptada |
-| [0015](0015-bronze-escritura-atomica-por-archivo.md) | Escritura atómica en Bronze: reemplazo de archivo desde staging | Aceptada |
+| [0015](0015-bronze-escritura-atomica-por-archivo.md) | Escritura atómica en Bronze: reemplazo de archivo desde staging | Aceptada — parcialmente superada por 0043 (día sin datos) |
 | [0016](0016-proyecto-instalable-paquete-medallion.md) | Proyecto instalable como paquete `medallion` | Aceptada |
-| [0017](0017-silver-reconstruccion-completa-a-la-fecha.md) | Silver se reconstruye completo "a la fecha D" | Aceptada |
+| [0017](0017-silver-reconstruccion-completa-a-la-fecha.md) | Silver se reconstruye completo "a la fecha D" | Aceptada — parcialmente superada por 0043 (exige la partición D) |
 | [0018](0018-silver-enmascarado-por-llegada.md) | Silver enmascara los eventos que todavía no ocurrieron | Aceptada |
 | [0019](0019-scd2-orden-por-etapa-valid-from-monotonico.md) | SCD2: orden por etapa y `valid_from` que nunca retrocede | Aceptada |
 | [0020](0020-early-arriving-reviews-plazo-de-gracia.md) | Reviews adelantadas: plazo de gracia y luego fail-fast | Aceptada |
@@ -450,3 +450,4 @@ Cada decisión de diseño no trivial vive como archivo independiente en
 | [0040](0040-airflow-calendario-diario-y-reproceso.md) | Airflow como calendario diario: una corrida por día y reproceso hacia adelante | Aceptada |
 | [0041](0041-airflow-venv-aislado-contrato-codigos-salida.md) | Pipeline en un venv aparte de Airflow, con un contrato por código de salida | Aceptada |
 | [0042](0042-airflow-sin-sensores-alertas-por-correo.md) | Sin sensores; alertas por correo activadas por despliegue | Aceptada |
+| [0043](0043-bronze-particion-vacia-silver-exige-dia.md) | Bronze escribe la partición de cada día aunque esté vacía, y Silver(D) la exige | Aceptada |

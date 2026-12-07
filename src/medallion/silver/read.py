@@ -1,15 +1,17 @@
 """Lectura de Bronze "a la fecha D" (ADR 0017).
 
 Silver(D) se construye con todas las particiones de Bronze con
-``dia_simulado <= D`` más los snapshots de referencia. Una tabla ausente en
-Bronze es un error: significa que Bronze no se ingirió, no que esté vacía.
+``dia_simulado <= D`` más los snapshots de referencia. Bronze escribe la
+partición de cada día aunque no tenga filas (ADR 0043), así que si falta la
+partición D de una tabla es que Bronze(D) no corrió: es un error, no una
+tabla vacía.
 """
 
 from datetime import date
 
 import polars as pl
 
-from medallion.bronze.storage import PARTITION_COLUMN, PARTITION_FILE, snapshot_path
+from medallion.bronze.storage import PARTITION_COLUMN, partition_path, snapshot_path
 from medallion.bronze.tables import EVENT_TABLES, REFERENCE_TABLES
 from medallion.common.storage import StorageError, local_path
 
@@ -20,9 +22,11 @@ def read_event_table(bronze_uri: str, table: str, dia: date) -> pl.DataFrame:
     ``dia_simulado`` se reconstruye como ``Date`` a partir de la ruta Hive. El
     filtro por partición descarta archivos sin leerlos.
     """
+    if not partition_path(bronze_uri, table, dia).is_file():
+        raise StorageError(
+            f"Bronze no tiene la partición de {table!r} del {dia}: Bronze({dia}) no corrió"
+        )
     path = local_path(bronze_uri) / table
-    if next(path.glob(f"{PARTITION_COLUMN}=*/{PARTITION_FILE}"), None) is None:
-        raise StorageError(f"Bronze no tiene particiones de {table!r} en {path}")
     return (
         pl.scan_parquet(path, hive_partitioning=True, hive_schema={PARTITION_COLUMN: pl.Date})
         .filter(pl.col(PARTITION_COLUMN) <= dia)

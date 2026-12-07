@@ -13,7 +13,7 @@ D15, D16, D17 = date(2017, 3, 15), date(2017, 3, 16), date(2017, 3, 17)
 
 
 def _write_day(bronze: Path, table: str, dia: date, ids: list[str]) -> None:
-    batch = pl.DataFrame({"order_id": ids}).with_columns(
+    batch = pl.DataFrame({"order_id": pl.Series(ids, dtype=pl.String)}).with_columns(
         pl.lit(dia, dtype=pl.Date).alias("dia_simulado")
     )
     write_partition(batch, str(bronze), table, dia)
@@ -33,7 +33,8 @@ def test_reads_only_partitions_up_to_the_day(tmp_path: Path) -> None:
     ]
 
 
-def test_a_day_before_the_first_partition_gives_an_empty_table(tmp_path: Path) -> None:
+def test_a_day_with_only_an_empty_partition_gives_an_empty_table(tmp_path: Path) -> None:
+    _write_day(tmp_path, "orders", D15, [])
     _write_day(tmp_path, "orders", D16, ["a"])
 
     df = read_event_table(str(tmp_path), "orders", D15)
@@ -42,8 +43,16 @@ def test_a_day_before_the_first_partition_gives_an_empty_table(tmp_path: Path) -
     assert df.columns == ["order_id", "dia_simulado"]
 
 
+def test_a_missing_partition_for_the_day_is_an_error(tmp_path: Path) -> None:
+    """Hay días anteriores, pero Bronze(D) no corrió (ADR 0043)."""
+    _write_day(tmp_path, "orders", D15, ["a"])
+
+    with pytest.raises(StorageError, match="partición de 'orders' del 2017-03-16"):
+        read_event_table(str(tmp_path), "orders", D16)
+
+
 def test_a_table_never_ingested_is_an_error(tmp_path: Path) -> None:
-    with pytest.raises(StorageError, match="no tiene particiones de 'orders'"):
+    with pytest.raises(StorageError, match="no tiene la partición de 'orders'"):
         read_event_table(str(tmp_path), "orders", D15)
 
 
@@ -55,6 +64,7 @@ def test_a_missing_snapshot_is_an_error(tmp_path: Path) -> None:
 def test_read_bronze_returns_every_table(tmp_path: Path) -> None:
     for table in EVENT_TABLES:
         _write_day(tmp_path, table, D15, [f"{table}-15"])
+        _write_day(tmp_path, table, D16, [])
         _write_day(tmp_path, table, D17, [f"{table}-17"])
     for table in REFERENCE_TABLES:
         write_snapshot(pl.DataFrame({"id": [table]}), str(tmp_path), table)

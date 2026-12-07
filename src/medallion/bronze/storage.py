@@ -34,7 +34,9 @@ def write_partition(df: pl.DataFrame, bronze_uri: str, table: str, dia: date) ->
     """Reemplaza la partición ``dia`` de una tabla de eventos.
 
     ``dia_simulado`` debe coincidir con ``dia`` en todas las filas y no se
-    guarda en el archivo: lo da la ruta Hive. Un batch vacío borra la partición.
+    guarda en el archivo: lo da la ruta Hive. Un batch vacío también se escribe:
+    la partición vacía, con su esquema, dice "Bronze(dia) corrió y no hubo
+    filas" (ADR 0043).
     """
     if PARTITION_COLUMN not in df.columns:
         raise StorageError(f"{table}: el batch no trae la columna {PARTITION_COLUMN!r}")
@@ -45,11 +47,6 @@ def write_partition(df: pl.DataFrame, bronze_uri: str, table: str, dia: date) ->
         )
 
     target = partition_path(bronze_uri, table, dia)
-    if df.height == 0:
-        target.unlink(missing_ok=True)
-        if target.parent.exists():
-            target.parent.rmdir()
-        return
     atomic_write(target, bronze_uri, df.drop(PARTITION_COLUMN).write_parquet)
 
 

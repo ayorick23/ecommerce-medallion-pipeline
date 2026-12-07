@@ -1,6 +1,6 @@
 # 0017 — Silver se reconstruye completo "a la fecha D"
 
-**Estado:** Aceptada
+**Estado:** Aceptada — parcialmente superada por [0043](0043-bronze-particion-vacia-silver-exige-dia.md) (Silver(D) exige la partición D de cada tabla de eventos)
 **Fecha:** 2026-09-25
 
 ## Contexto

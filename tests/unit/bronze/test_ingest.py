@@ -136,11 +136,16 @@ def test_reprocessing_a_day_gives_the_same_content_except_ingested_at(tmp_path: 
     assert after["ingested_at"].unique().to_list() == [later]
 
 
-def test_day_without_source_rows_writes_no_partitions(tmp_path: Path) -> None:
-    results = _actions(ingest_day(date(2017, 1, 1), _sources(), _config(tmp_path), INGESTED_AT))
+def test_day_without_source_rows_writes_empty_partitions(tmp_path: Path) -> None:
+    dia = date(2017, 1, 1)
+    results = _actions(ingest_day(dia, _sources(), _config(tmp_path), INGESTED_AT))
 
     assert all(results[t] == ("empty", 0) for t in EVENT_TABLES)
-    assert all(not (tmp_path / "bronze" / t).exists() for t in EVENT_TABLES)
+    for table in EVENT_TABLES:
+        stored = _partition(tmp_path, table, dia)
+        assert stored.height == 0
+        # Mismas columnas que un día con filas: Silver las lee juntas.
+        assert {"ingested_at", "source_file", "batch_hash"} <= set(stored.columns)
 
 
 def test_naive_ingested_at_fails_before_writing_anything(tmp_path: Path) -> None:

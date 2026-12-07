@@ -1,11 +1,13 @@
 """``silver_build`` de punta a punta: Bronze en disco -> Silver escrito con manifiesto."""
 
-from datetime import UTC, datetime
+import shutil
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import polars as pl
 import pytest
 
+from medallion.bronze.ingest import ingest_day, load_sources
 from medallion.common.storage import STAGING_DIR
 from medallion.silver.build import (
     main,
@@ -20,6 +22,8 @@ from medallion.silver.validation import SilverValidationError
 from tests.integration.conftest import (
     BRONZE_DAYS_WITH_DATA,
     FIRST_DAY,
+    INGESTED_FROM,
+    INGESTED_TO,
     LAST_DAY,
     SILVER_CSV,
     SilverEnv,
@@ -65,6 +69,23 @@ def test_build_writes_every_table_the_pending_file_and_the_manifest(silver_env: 
         },
         "pending_reviews": 0,
     }
+
+
+def test_day_by_day_with_bronze_only_up_to_the_day(silver_env: SilverEnv) -> None:
+    """Como el calendario de Airflow: Bronze(D) y enseguida Silver(D), sin días futuros.
+
+    Hay días en que alguna tabla de eventos todavía no tiene ninguna fila (el
+    primero tiene solo una review, sin pedidos): Silver(D) tiene que salir
+    igual, con esa tabla vacía (ADR 0043).
+    """
+    shutil.rmtree(silver_env.root / "bronze")
+    sources = load_sources(silver_env.config)
+    dia = INGESTED_FROM
+    while dia <= INGESTED_TO:
+        ingest_day(dia, sources, silver_env.config, BUILT_AT)
+        manifest = silver_build(dia, silver_env.config, BUILT_AT)
+        assert manifest["as_of"] == str(dia)
+        dia += timedelta(days=1)
 
 
 def test_written_tables_match_their_contract(silver_env: SilverEnv) -> None:

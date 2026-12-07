@@ -114,9 +114,10 @@ carpeta de la capa). Particionado estilo Hive: Polars, DuckDB y dbt
 reconstruyen `dia_simulado` a partir de la ruta, así que en las tablas de
 eventos **no se guarda dentro del archivo**; en los snapshots sí va como
 columna y significa "día en que se escribió el contenido actual" (ADR
-0015). Un día sin datos para una tabla no genera partición vacía; si al
-reprocesarlo existía una partición previa, se elimina (reemplazar por
-"vacío", coherente con ADR 0012).
+0015). Un día sin datos para una tabla genera igual su partición, vacía y
+con el esquema del batch: dice "Bronze(D) corrió y no hubo filas", y
+Silver(D) exige la partición D de cada tabla de eventos (ADR 0043).
+Reprocesar un día que se quedó sin filas la reemplaza por una vacía.
 
 **Escritura atómica** (ADR 0015): cada archivo se escribe en `_staging/` y
 se mueve a su destino con un reemplazo atómico de archivo. Solo
