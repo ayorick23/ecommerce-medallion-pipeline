@@ -266,38 +266,37 @@ docker compose up -d          # Airflow (LocalExecutor) + Postgres; UI en http:/
 Cada día simulado es una corrida de tres tasks, y las corridas van de a una (`max_active_runs=1`). Entre días, cada task espera a la misma task del día anterior (`depends_on_past`) y también a las que dependen de ella (`wait_for_downstream`): `bronze(D+1)` no arranca hasta que `silver(D)` terminó bien. Por eso un fallo por datos detiene el calendario en ese día, sin saltarlo.
 
 ```mermaid
-flowchart TB
+flowchart LR
     subgraph d1["D = 2017-03-14"]
-        direction LR
+        direction TB
         b1[bronze] --> s1[silver] --> g1[gold]
     end
     subgraph d2["D + 1"]
-        direction LR
+        direction TB
         b2[bronze] --> s2[silver] --> g2[gold]
     end
-    subgraph d3["D + 2: silver falla con código 3"]
-        direction LR
-        b3[bronze] --> s3["silver<br/>failed, sin reintento"] --> g3["gold<br/>upstream_failed"]
+    subgraph d3["D + 2"]
+        direction TB
+        b3[bronze] --> s3["silver<br/>código 3: failed,<br/>sin reintento"] --> g3["gold<br/>upstream_failed"]
     end
     subgraph d4["D + 3"]
-        direction LR
+        direction TB
         b4["bronze<br/>no arranca"]
     end
 
-    b1 -.-> b2 -.-> b3 -.-> b4
-    s1 -.-> s2 -.-> s3
-    g1 -.-> g2 -.-> g3
-    s3 -. wait_for_downstream .-> b4
+    d1 -. espera .-> d2 -. espera .-> d3 -. "silver(D+2) falló" .-x d4
 
     classDef ok fill:#d3f2d9,stroke:#2e7d32,color:#1b3d20
     classDef fail fill:#fbd5d5,stroke:#c62828,color:#4a1010
     classDef blocked fill:#ececec,stroke:#9e9e9e,color:#424242,stroke-dasharray:4 3
+    classDef day fill:none,stroke:#9e9e9e
     class b1,s1,g1,b2,s2,g2,b3 ok
     class s3 fail
     class g3,b4 blocked
+    class d1,d2,d3,d4 day
 ```
 
-Las flechas continuas son el orden dentro de un día; las punteadas, la espera al día anterior (para no recargar el dibujo, solo se marca la de `wait_for_downstream` que frena a D+3). Arreglado el dato o el código, *Clear* de la task fallida retoma el calendario desde ahí.
+Cada columna es una corrida, como en la vista Grid de Airflow. Las flechas continuas son el orden dentro de un día; las punteadas, la espera al día anterior. Arreglado el dato o el código, *Clear* de la task fallida retoma el calendario desde ahí.
 
 El DAG `medallion_diario` arranca pausado. Al despausarlo, hace catchup desde `orchestration.start_date` hasta `end_date` de [`config/pipeline.yaml`](config/pipeline.yaml): una corrida por día, `bronze → silver → gold`, de a una por vez y cada día solo si el anterior terminó bien. `dags/`, `config/` y `data/` se montan desde el repo; el código del pipeline va dentro de la imagen, así que después de cambiar `src/` o `dbt/` hay que volver a correr `docker compose build`.
 
