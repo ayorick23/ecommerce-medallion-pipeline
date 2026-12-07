@@ -188,7 +188,7 @@ import polars as pl
 orders = pl.read_parquet("data/bronze/orders", hive_partitioning=True)
 ```
 
-**Bronze en números** (replay completo verificado contra la fuente): 774 días, 308,454 filas de `orders` (una por pedido y día con eventos), 112,650 de `order_items`, 103,886 de `order_payments`, 99,224 de `order_reviews` y 5 snapshots de referencia; 67.7 MB en Parquet frente a ~126 MB de CSV.
+**Bronze en números** (replay completo verificado contra la fuente): 774 días, 308,454 filas de `orders` (una por pedido y día con eventos), 112,650 de `order_items`, 103,886 de `order_payments`, 99,224 de `order_reviews` y 5 snapshots de referencia; 3,101 archivos Parquet (una partición por tabla y día, vacía si ese día no hubo filas, ADR 0043) y ~73 MB frente a ~126 MB de CSV.
 
 ### Construir Silver
 
@@ -312,7 +312,9 @@ docker compose -p medallion-replay -f docker-compose.yml -f docker-compose.repla
 docker compose -p medallion-replay -f docker-compose.yml -f docker-compose.replay.yml     exec airflow-scheduler airflow dags unpause medallion_diario
 ```
 
-<!-- TODO(replay): duración, corridas en success y comparación de Gold con data/gold. -->
+**Replay completo en números** (2026-12-06, Docker Desktop sobre Windows): 774 corridas en `success` sin un solo reintento, en 6 h 09 min (de 18 s por día al principio a 34 s al final, a medida que crece Gold). Silver y Gold terminan en el último día, y Gold es idéntico, fila por fila, al construido con full refresh. El replay encontró además un bug que los tests no veían: el primer día de Olist no tiene reviews y Silver lo tomaba por "Bronze no ingerido" (ADR 0043).
+
+![Vista Grid de Airflow después del replay: las tasks bronze, silver y gold de cada día en success](docs/img/airflow-grid-replay.png)
 
 ## Roadmap y decisiones de arquitectura
 

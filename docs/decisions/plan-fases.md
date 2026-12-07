@@ -322,6 +322,42 @@ esta fase es "conectar", no "reescribir".
     (`DagBag` y `airflow dags test`). ADRs, `plan-fases.md`, `.env.example`
     y README actualizados.
 
+**Cierre pendiente de la revisión conjunta** (replay del 2026-12-06): los 10
+puntos tienen código, tests o registro; falta revisarlos juntos y cambiar
+esta línea por la marca de cerrada. Los criterios 5 a 8
+se prueban en Airflow real dentro de la imagen (`tests/airflow/`, job
+`airflow` de la CI) con el fixture de Gold. En lugar de `airflow dags test`
+(criterio 10), el job usa `DagBag` y `airflow dags backfill`: a diferencia
+de `dags test`, respeta `depends_on_past` y el orden entre días, que es lo
+que los escenarios prueban.
+
+**Replay completo en Airflow (criterio 9):** catchup de los 774 días de
+Olist con `docker-compose.replay.yml` (raíz aparte en `data-airflow/`,
+`data/raw` de solo lectura), en Docker Desktop sobre Windows, el
+2026-12-06:
+
+- 774 corridas en `success`, de 2016-09-04 a 2018-10-17, sin un solo
+  reintento (2,322 intentos = 774 × 3 tasks).
+- 6 h 09 min de punta a punta: 27.7 s por corrida en promedio, que crecen
+  con Gold de 18 s (primeros 100 días) a 34 s (últimos 100). La más lenta,
+  94 s (2018-04-17).
+- Silver y Gold terminan con `as_of = 2018-10-17`, y Gold es idéntico, tabla
+  por tabla y fila por fila (`compare_warehouses`), al `data/gold` de
+  referencia construido con full refresh.
+- Bronze: 3,101 archivos (73 MB), con las particiones vacías de la ADR
+  0043; Silver, 31 MB; Gold, 57 MB.
+
+Lo que encontró el replay, que los escenarios con el fixture no podían ver:
+
+- **Particiones vacías:** el primer intento falló en `silver(2016-09-04)`.
+  `order_reviews` no tiene filas hasta el 2016-10-02, Bronze no escribía
+  particiones vacías, y Silver tomaba "ninguna partición" por "Bronze no
+  ingerido". En la Fase 3 no se vio porque Silver se probó después de
+  ingerir todo el rango, y el fixture de Airflow tiene todas las tablas
+  desde el primer día. Bronze escribe ahora la partición de cada día aunque
+  esté vacía y Silver(D) exige la de D (ADR 0043); un test nuevo corre
+  Bronze(D) y Silver(D) día por día con Bronze solo hasta D.
+
 ---
 
 ### Fase 6 — Testing automatizado
