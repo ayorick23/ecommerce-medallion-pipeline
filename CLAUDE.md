@@ -23,8 +23,10 @@ uv run silver-build --dia AAAA-MM-DD       # Silver a la fecha D
 uv run gold-build --dia AAAA-MM-DD         # Gold a la fecha D (dbt build + publicación atómica)
 uv run gold-dbt <args>                     # dbt con las rutas del pipeline, para desarrollo
 uv run pytest                              # suite completa (~7 min: los tests de Gold corren dbt)
-uv run ruff check . && uv run ruff format --check . && uv run mypy src tests .claude/hooks
+uv run ruff check . && uv run ruff format --check . && uv run mypy src dags tests .claude/hooks
 uv run sqlfmt --check dbt                  # formato del SQL de dbt
+docker compose build && docker compose up -d   # Airflow con la imagen propia (rehacer tras cambiar src/ o dbt/)
+MEDALLION_AIRFLOW_IMAGE=medallion-airflow:local uv run pytest tests/airflow   # escenarios en Airflow real (~13 min)
 ```
 
 pre-commit corre ruff, mypy y sqlfmt antes de cada commit; la CI repite
@@ -45,9 +47,11 @@ todo, tests incluidos, en cada push.
 - **Decisiones:** toda decisión de diseño no trivial se toma con el usuario
   y se registra como ADR con `/nueva-adr`. Una ADR aceptada no se edita: si
   la decisión cambia, una ADR nueva la supera.
-- **Tests:** `tests/unit/` es espejo de `src/medallion/`; `tests/integration/`
-  cruza capas. Las propiedades del criterio de "hecho" se prueban (p. ej.
-  recorriendo cada día del rango), no se asumen. En
+- **Tests:** `tests/unit/` es espejo de `src/medallion/`, y `tests/unit/dags/`
+  de la lógica pura de `dags/medallion_dag/` (sin Airflow); `tests/integration/`
+  cruza capas; `tests/airflow/` maneja contenedores de la imagen y se salta si
+  no está `MEDALLION_AIRFLOW_IMAGE`. Las propiedades del criterio de "hecho"
+  se prueban (p. ej. recorriendo cada día del rango), no se asumen. En
   `tests/integration/conftest.py`, `shared_bronze` es **solo** para tests de
   lectura; los que escriben usan `silver_env`.
 - **Datos:** `data/` queda fuera de git y sin DVC (ADR 0010): todo se

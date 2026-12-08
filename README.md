@@ -25,8 +25,9 @@ El objetivo no es solo mover datos de un lado a otro, sino demostrar las prácti
   - [Cómo ejecutarlo](#cómo-ejecutarlo)
     - [Replay de Bronze](#replay-de-bronze)
     - [Construir Silver](#construir-silver)
+    - [Construir Gold](#construir-gold)
     - [Tests y calidad de código](#tests-y-calidad-de-código)
-    - [Airflow](#airflow)
+    - [Airflow: el pipeline día a día](#airflow-el-pipeline-día-a-día)
   - [Roadmap y decisiones de arquitectura](#roadmap-y-decisiones-de-arquitectura)
   - [Fuentes de datos y créditos](#fuentes-de-datos-y-créditos)
   - [Licencia](#licencia)
@@ -46,7 +47,7 @@ Un e-commerce recibe cada día pedidos, pagos y reseñas, y cada pedido cambia d
 - ✅ **Bronze:** guarda por día una copia fiel de lo que llegó (todo como texto, sin corregir nada), particionada por `dia_simulado`, con linaje por fila (`ingested_at`, `source_file`, `batch_hash`). Reprocesar un día reemplaza su partición de forma atómica: nunca duplica ni deja archivos a medio escribir.
 - ✅ **Silver:** reconstruye "a la fecha D" una foto limpia y tipada de todo lo que se sabía al cierre de ese día, **sin filtrar información del futuro** (ADR 0017, 0018). Incluye el historial de estados de cada pedido como SCD2 (una versión vigente por instante, aun con timestamps de la fuente fuera de orden, ADR 0019), montos exactos en `Decimal(18,2)` y reviews que llegan antes que su pedido esperando con un plazo de gracia (ADR 0020). Todo se valida con Pandera y chequeos de FK antes de escribir: ante cualquier violación, una sola `SilverValidationError` con todas las fallas y **nada escrito** (ADR 0023).
 - ✅ **Gold:** star schema en DuckDB construido con dbt (`fct_pedidos`, `fct_pagos`, `fct_reviews` con su tabla puente, y `dim_cliente` SCD2, `dim_producto`, `dim_vendedor`, `dim_tiempo`, `dim_estado_pedido`). Dimensiones completas y hechos incrementales con marca de agua (ADR 0029), contratos en los marts, 97 tests de datos y 11 unit tests de dbt. Se construye sobre una copia y se publica de forma atómica: si un test falla, Gold queda como estaba (ADR 0028). Probado que el incremental día a día es idéntico al full refresh (ADR 0036).
-- 🔜 **Orquestación** (Fase 5): DAGs de Airflow que envuelven las funciones de cada capa, con reintentos y manejo de fallos.
+- ✅ **Orquestación:** un DAG de Airflow, `medallion_diario`, corre `bronze(D) → silver(D) → gold(D)` una vez por día simulado, en orden y con un solo escritor, con catchup sobre los 774 días (ADR 0040). El pipeline corre en un venv aparte del de Airflow, dentro de una imagen propia, y comunica el resultado por código de salida: un fallo por datos no se reintenta y detiene el calendario, uno transitorio sí se reintenta (ADR 0041). Alertas por correo opcionales (ADR 0042). Volver a correr un día pasado rebobina Gold y vuelve a avanzar.
 
 ## Qué no hace (por diseño)
 
@@ -108,9 +109,10 @@ ecommerce-medallion-pipeline/
 ├── dbt/                   # proyecto dbt: staging → intermediate → marts, seeds, tests
 ├── tests/
 │   ├── unit/              # espejo de las capas de src/medallion/
-│   └── integration/       # flujos completos (CSV → Bronze → Silver → Gold) y propiedades por día
+│   ├── integration/       # flujos completos (CSV → Bronze → Silver → Gold) y propiedades por día
+│   └── airflow/           # escenarios en Airflow real, dentro de la imagen (fallos, reintentos, rebobinar, alertas)
 ├── config/                # pipeline.yaml: almacenamiento, archivos fuente, plazo de gracia
-├── dags/                  # DAGs de Airflow (Fase 5)
+├── dags/                  # DAG medallion_diario y su lógica pura (medallion_dag/, sin importar medallion)
 ├── data/                  # raw/ bronze/ silver/ gold/ — fuera de git
 ├── scripts/               # gold_ventana_real.py: incremental vs full refresh sobre datos reales
 ├── notebooks/             # solo exploración (no forma parte del pipeline)
@@ -119,7 +121,9 @@ ecommerce-medallion-pipeline/
 │   └── decisions/         # plan por fases y ADRs
 ├── .claude/               # contexto de Claude Code: reglas, skills, permisos y hooks (ADR 0038)
 ├── .github/workflows/     # CI
+├── Dockerfile             # Airflow + el pipeline en un venv aparte (uv sync --locked)
 ├── docker-compose.yml     # Airflow (LocalExecutor) + Postgres
+├── docker-compose.replay.yml  # override para el replay completo en data-airflow/
 ├── pyproject.toml
 ├── uv.lock
 ├── LICENSE
@@ -134,9 +138,9 @@ ecommerce-medallion-pipeline/
 | 1. Diseño de datos y contratos                 | ✅ Completado  |
 | 2. Capa Bronze: ingesta y llegada incremental  | ✅ Completado  |
 | 3. Validación y capa Silver                    | ✅ Completado  |
-| 4. Capa Gold: modelado dimensional (dbt)       | 🔜 Siguiente   |
-| 5. Orquestación con Airflow                    | ⏳ Pendiente   |
-| 6. Testing automatizado                        | ⏳ Pendiente   |
+| 4. Capa Gold: modelado dimensional (dbt)       | ✅ Completado  |
+| 5. Orquestación con Airflow                    | ✅ Completado  |
+| 6. Testing automatizado                        | 🔜 Siguiente   |
 | 7. Contenerización y reproducibilidad          | ⏳ Pendiente   |
 | 8. Documentación y narrativa de portafolio     | ⏳ Pendiente   |
 
@@ -184,7 +188,7 @@ import polars as pl
 orders = pl.read_parquet("data/bronze/orders", hive_partitioning=True)
 ```
 
-**Bronze en números** (replay completo verificado contra la fuente): 774 días, 308,454 filas de `orders` (una por pedido y día con eventos), 112,650 de `order_items`, 103,886 de `order_payments`, 99,224 de `order_reviews` y 5 snapshots de referencia; 67.7 MB en Parquet frente a ~126 MB de CSV.
+**Bronze en números** (replay completo verificado contra la fuente): 774 días, 308,454 filas de `orders` (una por pedido y día con eventos), 112,650 de `order_items`, 103,886 de `order_payments`, 99,224 de `order_reviews` y 5 snapshots de referencia; 3,101 archivos Parquet (una partición por tabla y día, vacía si ese día no hubo filas, ADR 0043) y ~73 MB frente a ~126 MB de CSV.
 
 ### Construir Silver
 
@@ -244,22 +248,73 @@ uv run pytest                 # suite completa (unit + integration)
 uv run ruff check .           # lint
 uv run ruff format --check .  # formato
 uv run sqlfmt --check dbt     # formato del SQL de dbt
-uv run mypy src tests .claude/hooks  # type-check (strict)
+uv run mypy src dags tests .claude/hooks  # type-check (strict)
 
 uv run pre-commit install     # una vez por clon: corre ruff y mypy antes de cada commit
 ```
 
 Los mismos checks corren en CI (`.github/workflows/ci.yml`) en cada push y en cada PR contra `main`.
 
-### Airflow
+### Airflow: el pipeline día a día
 
 ```bash
-cp .env.example .env          # credenciales del usuario admin de Airflow
-docker compose up             # Airflow (LocalExecutor) + Postgres
-# UI en http://localhost:8080
+cp .env.example .env          # opcional: usuario de la UI, UID en Linux, alertas
+docker compose build          # imagen propia: Airflow + el pipeline en /opt/medallion/.venv
+docker compose up -d          # Airflow (LocalExecutor) + Postgres; UI en http://localhost:8080
 ```
 
-Por ahora levanta solo el entorno; los DAGs del pipeline llegan en la Fase 5.
+Cada día simulado es una corrida de tres tasks, y las corridas van de a una (`max_active_runs=1`). Entre días, cada task espera a la misma task del día anterior (`depends_on_past`) y también a las que dependen de ella (`wait_for_downstream`): `bronze(D+1)` no arranca hasta que `silver(D)` terminó bien. Por eso un fallo por datos detiene el calendario en ese día, sin saltarlo.
+
+```mermaid
+flowchart LR
+    subgraph d1["D = 2017-03-14"]
+        direction TB
+        b1[bronze] --> s1[silver] --> g1[gold]
+    end
+    subgraph d2["D + 1"]
+        direction TB
+        b2[bronze] --> s2[silver] --> g2[gold]
+    end
+    subgraph d3["D + 2"]
+        direction TB
+        b3[bronze] --> s3["silver<br/>código 3: failed,<br/>sin reintento"] --> g3["gold<br/>upstream_failed"]
+    end
+    subgraph d4["D + 3"]
+        direction TB
+        b4["bronze<br/>no arranca"]
+    end
+
+    d1 -. espera .-> d2 -. espera .-> d3 -. "silver(D+2) falló" .-x d4
+
+    classDef ok fill:#d3f2d9,stroke:#2e7d32,color:#1b3d20
+    classDef fail fill:#fbd5d5,stroke:#c62828,color:#4a1010
+    classDef blocked fill:#ececec,stroke:#9e9e9e,color:#424242,stroke-dasharray:4 3
+    classDef day fill:none,stroke:#9e9e9e
+    class b1,s1,g1,b2,s2,g2,b3 ok
+    class s3 fail
+    class g3,b4 blocked
+    class d1,d2,d3,d4 day
+```
+
+Cada columna es una corrida, como en la vista Grid de Airflow. Las flechas continuas son el orden dentro de un día; las punteadas, la espera al día anterior. Arreglado el dato o el código, *Clear* de la task fallida retoma el calendario desde ahí.
+
+El DAG `medallion_diario` arranca pausado. Al despausarlo, hace catchup desde `orchestration.start_date` hasta `end_date` de [`config/pipeline.yaml`](config/pipeline.yaml): una corrida por día, `bronze → silver → gold`, de a una por vez y cada día solo si el anterior terminó bien. `dags/`, `config/` y `data/` se montan desde el repo; el código del pipeline va dentro de la imagen, así que después de cambiar `src/` o `dbt/` hay que volver a correr `docker compose build`.
+
+- **Fallos:** cada task lanza `python -m medallion.orchestration <capa> <día>` en el venv del pipeline. Código 0 es éxito; 3 es un fallo por datos o configuración (`AirflowFailException`, sin reintento) y detiene los días siguientes; cualquier otro se reintenta según `retries` y `retry_delay_minutes`.
+- **Reprocesar un día pasado:** en la UI, *Clear* de la corrida con *Future*. Gold se reconstruye con full refresh cuando D no es posterior a su `as_of`, y los días siguientes vuelven a correr en orden.
+- **Alertas:** con `PIPELINE_ALERTS_ENABLED=true` y el SMTP en `.env` (ver [`.env.example`](.env.example)), un fallo definitivo manda un correo. Si están activas y falta un secreto, el DAG no carga.
+- **Un solo escritor:** con Airflow activo, Airflow es el único que escribe en `data/`; no corras `bronze-replay`, `silver-build` ni `gold-build` sobre la misma raíz al mismo tiempo.
+
+**Replay completo en Airflow**, sin tocar `data/`: el override monta `data-airflow/` como raíz y `data/raw` en solo lectura.
+
+```bash
+docker compose -p medallion-replay -f docker-compose.yml -f docker-compose.replay.yml up -d
+docker compose -p medallion-replay -f docker-compose.yml -f docker-compose.replay.yml     exec airflow-scheduler airflow dags unpause medallion_diario
+```
+
+**Replay completo en números** (2026-12-06, Docker Desktop sobre Windows): 774 corridas en `success` sin un solo reintento, en 6 h 09 min (de 18 s por día al principio a 34 s al final, a medida que crece Gold). Silver y Gold terminan en el último día, y Gold es idéntico, fila por fila, al construido con full refresh. El replay encontró además un bug que los tests no veían: el primer día de Olist no tiene reviews y Silver lo tomaba por "Bronze no ingerido" (ADR 0043).
+
+![Vista Grid de Airflow después del replay: las tasks bronze, silver y gold de cada día en success](docs/img/airflow-grid-replay.png)
 
 ## Roadmap y decisiones de arquitectura
 
@@ -275,6 +330,9 @@ El roadmap son las 9 fases de la tabla de "Estado del proyecto", detalladas en [
 - **0020:** reviews que llegan antes que su pedido esperan hasta 120 días; después, son huérfanas y detienen el pipeline.
 - **0021:** el contrato de Silver se corrigió con datos medidos (reviews muchos a muchos, cuotas en 0, códigos postales con ceros a la izquierda).
 - **0022:** montos en `Decimal(18,2)`, con un chequeo de formato que evita el truncado silencioso.
+- **0028 y 0029:** Gold se construye sobre una copia y se publica de forma atómica; hechos incrementales con marca de agua.
+- **0040 a 0042:** Airflow como calendario diario con un solo escritor, el pipeline en un venv aparte con un contrato por código de salida, y alertas por correo sin sensores.
+- **0043:** Bronze escribe la partición de cada día aunque esté vacía, y Silver(D) exige la del día D. La encontró el replay completo en Airflow.
 
 Las convenciones de trabajo del repositorio (git, calidad de código, ADRs) están en [`CLAUDE.md`](CLAUDE.md). La exploración inicial del dataset está en [`notebooks/01_exploracion_olist.ipynb`](notebooks/01_exploracion_olist.ipynb).
 

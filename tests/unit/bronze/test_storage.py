@@ -18,7 +18,7 @@ DIA = date(2017, 3, 15)
 
 
 def _batch(order_ids: list[str], dia: date = DIA) -> pl.DataFrame:
-    return pl.DataFrame({"order_id": order_ids}).with_columns(
+    return pl.DataFrame({"order_id": pl.Series(order_ids, dtype=pl.String)}).with_columns(
         pl.lit(dia, dtype=pl.Date).alias("dia_simulado"),
         pl.lit("hash-" + "-".join(order_ids), dtype=pl.String).alias("batch_hash"),
     )
@@ -70,18 +70,23 @@ def test_rewriting_a_partition_replaces_it(tmp_path: Path) -> None:
     assert _staging_files(tmp_path) == []
 
 
-def test_empty_batch_removes_an_existing_partition(tmp_path: Path) -> None:
+def test_empty_batch_replaces_an_existing_partition_with_an_empty_one(tmp_path: Path) -> None:
     write_partition(_batch(["a"]), str(tmp_path), "orders", DIA)
 
     write_partition(_batch([]), str(tmp_path), "orders", DIA)
 
-    assert not partition_path(str(tmp_path), "orders", DIA).parent.exists()
+    stored = pl.read_parquet(partition_path(str(tmp_path), "orders", DIA))
+    assert stored.height == 0
+    assert stored.columns == ["order_id", "batch_hash"]
 
 
-def test_empty_batch_without_previous_partition_writes_nothing(tmp_path: Path) -> None:
+def test_empty_batch_writes_an_empty_partition_with_its_schema(tmp_path: Path) -> None:
     write_partition(_batch([]), str(tmp_path), "orders", DIA)
 
-    assert not (tmp_path / "orders").exists()
+    stored = pl.read_parquet(partition_path(str(tmp_path), "orders", DIA))
+    assert stored.schema == pl.Schema({"order_id": pl.String, "batch_hash": pl.String})
+    assert stored.height == 0
+    assert _staging_files(tmp_path) == []
 
 
 def test_rows_from_another_day_are_rejected(tmp_path: Path) -> None:

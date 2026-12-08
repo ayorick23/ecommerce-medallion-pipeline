@@ -1,6 +1,6 @@
 # 0015 — Escritura atómica en Bronze: reemplazo de archivo desde un área de staging
 
-**Estado:** Aceptada
+**Estado:** Aceptada — parcialmente superada por [0043](0043-bronze-particion-vacia-silver-exige-dia.md) (día sin datos: se escribe la partición vacía)
 **Fecha:** 2026-09-24
 **Supera parcialmente a:** [0012](0012-idempotencia-bronze-reemplazo-atomico-particion.md)
 (solo el mecanismo de escritura; la semántica de reemplazo completo e

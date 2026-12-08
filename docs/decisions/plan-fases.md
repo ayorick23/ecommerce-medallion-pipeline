@@ -322,6 +322,48 @@ esta fase es "conectar", no "reescribir".
     (`DagBag` y `airflow dags test`). ADRs, `plan-fases.md`, `.env.example`
     y README actualizados.
 
+**Cerrada (2026-12-07):** los 10 puntos se cumplieron, revisados en
+conjunto. Se aceptaron dos matices. Uno: el criterio 10 se cumple con
+`airflow dags backfill` en lugar de `airflow dags test` (motivo abajo). Dos:
+"desactivadas, no se envía nada" (criterio 8) se prueba por construcción.
+Con las alertas apagadas el DAG no asocia `on_failure_callback`, lo que
+`check_dag.py` verifica en la imagen, y sin callback no hay código que
+envíe un correo. Ningún escenario observa el SMTP simulado con las alertas
+apagadas: costaría un escenario más en el job `airflow` para ver lo mismo.
+Los criterios 5 a 8
+se prueban en Airflow real dentro de la imagen (`tests/airflow/`, job
+`airflow` de la CI) con el fixture de Gold. En lugar de `airflow dags test`
+(criterio 10), el job usa `DagBag` y `airflow dags backfill`: a diferencia
+de `dags test`, respeta `depends_on_past` y el orden entre días, que es lo
+que los escenarios prueban.
+
+**Replay completo en Airflow (criterio 9):** catchup de los 774 días de
+Olist con `docker-compose.replay.yml` (raíz aparte en `data-airflow/`,
+`data/raw` de solo lectura), en Docker Desktop sobre Windows, el
+2026-12-06:
+
+- 774 corridas en `success`, de 2016-09-04 a 2018-10-17, sin un solo
+  reintento (2,322 intentos = 774 × 3 tasks).
+- 6 h 09 min de punta a punta: 27.7 s por corrida en promedio, que crecen
+  con Gold de 18 s (primeros 100 días) a 34 s (últimos 100). La más lenta,
+  94 s (2018-04-17).
+- Silver y Gold terminan con `as_of = 2018-10-17`, y Gold es idéntico, tabla
+  por tabla y fila por fila (`compare_warehouses`), al `data/gold` de
+  referencia construido con full refresh.
+- Bronze: 3,101 archivos (73 MB), con las particiones vacías de la ADR
+  0043; Silver, 31 MB; Gold, 57 MB.
+
+Lo que encontró el replay, que los escenarios con el fixture no podían ver:
+
+- **Particiones vacías:** el primer intento falló en `silver(2016-09-04)`.
+  `order_reviews` no tiene filas hasta el 2016-10-02, Bronze no escribía
+  particiones vacías, y Silver tomaba "ninguna partición" por "Bronze no
+  ingerido". En la Fase 3 no se vio porque Silver se probó después de
+  ingerir todo el rango, y el fixture de Airflow tiene todas las tablas
+  desde el primer día. Bronze escribe ahora la partición de cada día aunque
+  esté vacía y Silver(D) exige la de D (ADR 0043); un test nuevo corre
+  Bronze(D) y Silver(D) día por día con Bronze solo hasta D.
+
 ---
 
 ### Fase 6 — Testing automatizado
@@ -422,9 +464,9 @@ Cada decisión de diseño no trivial vive como archivo independiente en
 | [0012](0012-idempotencia-bronze-reemplazo-atomico-particion.md) | Idempotencia en Bronze: reemplazo atómico de la partición | Aceptada — parcialmente superada por 0015 (mecanismo de escritura) |
 | [0013](0013-batch-hash-contenido-canonico.md) | `batch_hash`: SHA-256 del contenido canónico del batch | Aceptada — parcialmente superada por 0014 (serialización) |
 | [0014](0014-batch-hash-codificacion-prefijo-longitud.md) | `batch_hash`: codificación canónica con prefijo de longitud | Aceptada |
-| [0015](0015-bronze-escritura-atomica-por-archivo.md) | Escritura atómica en Bronze: reemplazo de archivo desde staging | Aceptada |
+| [0015](0015-bronze-escritura-atomica-por-archivo.md) | Escritura atómica en Bronze: reemplazo de archivo desde staging | Aceptada — parcialmente superada por 0043 (día sin datos) |
 | [0016](0016-proyecto-instalable-paquete-medallion.md) | Proyecto instalable como paquete `medallion` | Aceptada |
-| [0017](0017-silver-reconstruccion-completa-a-la-fecha.md) | Silver se reconstruye completo "a la fecha D" | Aceptada |
+| [0017](0017-silver-reconstruccion-completa-a-la-fecha.md) | Silver se reconstruye completo "a la fecha D" | Aceptada — parcialmente superada por 0043 (exige la partición D) |
 | [0018](0018-silver-enmascarado-por-llegada.md) | Silver enmascara los eventos que todavía no ocurrieron | Aceptada |
 | [0019](0019-scd2-orden-por-etapa-valid-from-monotonico.md) | SCD2: orden por etapa y `valid_from` que nunca retrocede | Aceptada |
 | [0020](0020-early-arriving-reviews-plazo-de-gracia.md) | Reviews adelantadas: plazo de gracia y luego fail-fast | Aceptada |
@@ -450,3 +492,4 @@ Cada decisión de diseño no trivial vive como archivo independiente en
 | [0040](0040-airflow-calendario-diario-y-reproceso.md) | Airflow como calendario diario: una corrida por día y reproceso hacia adelante | Aceptada |
 | [0041](0041-airflow-venv-aislado-contrato-codigos-salida.md) | Pipeline en un venv aparte de Airflow, con un contrato por código de salida | Aceptada |
 | [0042](0042-airflow-sin-sensores-alertas-por-correo.md) | Sin sensores; alertas por correo activadas por despliegue | Aceptada |
+| [0043](0043-bronze-particion-vacia-silver-exige-dia.md) | Bronze escribe la partición de cada día aunque esté vacía, y Silver(D) la exige | Aceptada |

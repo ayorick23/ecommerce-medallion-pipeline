@@ -1,0 +1,24 @@
+# Replay completo de Olist con catchup (criterio 9 de la Fase 5).
+#
+# Override del compose principal: misma imagen y mismo DAG, pero con una raíz
+# de datos aparte (data-airflow/, fuera de git) para no tocar data/, que es la
+# referencia contra la que se compara el Gold resultante. data/raw se monta en
+# solo lectura dentro de esa raíz: la fuente nunca se modifica.
+#
+#   docker compose -p medallion-replay -f docker-compose.yml -f docker-compose.replay.yml up -d
+#   docker compose -p medallion-replay ... exec airflow-scheduler airflow dags unpause medallion_diario
+#
+# El nombre de proyecto propio (-p) le da su propia base de metadatos (volumen
+# de Postgres), así el replay arranca sin corridas previas.
+x-replay-volumes: &replay-volumes
+  volumes:
+    - ./data-airflow:/opt/medallion/data
+    - ./data/raw:/opt/medallion/data/raw:ro
+
+services:
+  airflow-init:
+    <<: *replay-volumes
+  airflow-webserver:
+    <<: *replay-volumes
+  airflow-scheduler:
+    <<: *replay-volumes

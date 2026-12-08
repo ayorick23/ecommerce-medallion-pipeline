@@ -36,7 +36,7 @@ class TableResult:
     """Qué pasó con una tabla en la ingesta de un día.
 
     ``written``: partición o snapshot escrito. ``empty``: el día no tiene filas
-    para la tabla (si existía una partición, se borró). ``unchanged``: el
+    para la tabla y se escribió su partición vacía (ADR 0043). ``unchanged``: el
     snapshot ya tenía el mismo ``batch_hash`` y no se reescribió (ADR 0013).
     """
 

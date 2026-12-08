@@ -9,7 +9,7 @@ una coordenada fuera de Brasil (ADR 0025).
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -78,6 +78,10 @@ SILVER_CSV = {
 # o2 (17/03), r1 (19/03). La respuesta de r1 (20/03) no es ancla: no crea partición.
 FIRST_DAY, LAST_DAY = date(2017, 3, 12), date(2017, 3, 19)
 BRONZE_DAYS_WITH_DATA = 7
+# Bronze corre también un día antes y dos después, sin eventos, como el
+# calendario diario de Airflow: Silver(D) exige la partición D aunque esté
+# vacía (ADR 0043), y los tests de propiedades recorren esos días.
+INGESTED_FROM, INGESTED_TO = FIRST_DAY - timedelta(days=1), LAST_DAY + timedelta(days=2)
 
 
 @dataclass(frozen=True)
@@ -117,11 +121,12 @@ def _make_env(root: Path) -> SilverEnv:
     )
 
     def ingest() -> None:
-        """Ingiere en Bronze todo el rango de la fuente actual en ``raw/``."""
+        """Ingiere en Bronze el rango de la fuente actual en ``raw/``, con márgenes vacíos."""
         sources = load_sources(config)
         first, last = source_day_range(sources)
+        desde, hasta = min(first, INGESTED_FROM), max(last, INGESTED_TO)
         clock = lambda: datetime(2026, 9, 25, 12, 0, tzinfo=UTC)  # noqa: E731
-        for _ in replay(sources, config, first, last, clock=clock):
+        for _ in replay(sources, config, desde, hasta, clock=clock):
             pass
 
     ingest()
