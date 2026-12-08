@@ -322,9 +322,15 @@ esta fase es "conectar", no "reescribir".
     (`DagBag` y `airflow dags test`). ADRs, `plan-fases.md`, `.env.example`
     y README actualizados.
 
-**Cierre pendiente de la revisión conjunta** (replay del 2026-12-06): los 10
-puntos tienen código, tests o registro; falta revisarlos juntos y cambiar
-esta línea por la marca de cerrada. Los criterios 5 a 8
+**Cerrada (2026-12-07):** los 10 puntos se cumplieron, revisados en
+conjunto. Se aceptaron dos matices. Uno: el criterio 10 se cumple con
+`airflow dags backfill` en lugar de `airflow dags test` (motivo abajo). Dos:
+"desactivadas, no se envía nada" (criterio 8) se prueba por construcción.
+Con las alertas apagadas el DAG no asocia `on_failure_callback`, lo que
+`check_dag.py` verifica en la imagen, y sin callback no hay código que
+envíe un correo. Ningún escenario observa el SMTP simulado con las alertas
+apagadas: costaría un escenario más en el job `airflow` para ver lo mismo.
+Los criterios 5 a 8
 se prueban en Airflow real dentro de la imagen (`tests/airflow/`, job
 `airflow` de la CI) con el fixture de Gold. En lugar de `airflow dags test`
 (criterio 10), el job usa `DagBag` y `airflow dags backfill`: a diferencia
