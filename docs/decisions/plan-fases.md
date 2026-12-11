@@ -435,6 +435,58 @@ sin un test con nombre propio.
 5. **Cierre:** CI en verde, ADR, `plan-fases.md`, README (estado y
    sección de tests) y CLAUDE.md actualizados.
 
+**Avance al 2026-12-11** (rama `feat/fase-6-testing`, con push, sin PR):
+
+- Hechos: criterio 1 (ADR 0044, `SourceError`, código 3 probado de punta a
+  punta con los CSV reales), criterio 2 (test del hecho vacío, visto en rojo
+  con la macro `marca_de_agua` rota) y criterio 3 (`docs/testing.md` y
+  `tests/docs/`, visto en rojo con una cita rota). README y CLAUDE.md ya
+  tienen la cobertura y la matriz; el estado de la fase sigue en "Siguiente"
+  hasta la revisión conjunta.
+- Suite completa: 337 tests en verde y 4 omitidos (los de Airflow).
+- Cobertura medida (criterio 4): **92 %** con ramas (994 sentencias, 194
+  ramas; 23 de 32 archivos al 100 %). Las zonas sin cubrir, en tres grupos:
+  1. **Aceptables** (falta registrarlas como tales): `dags/medallion_diario.py`
+     al 0 % (importa Airflow; lo cubren `check_dag.py` y el job `airflow`),
+     los `if __name__ == "__main__"`, la salida por pantalla de `gold-build`,
+     `gold-dbt` y `feriados`, y guardas contra errores de programación
+     (`bronze/ingest.py:110`, `gold/build.py:64`, `silver/build.py:122`).
+  2. **Cubiertas solo en Airflow:** `run_bronze` y `run_silver` de
+     `orchestration.py` con éxito (lo prueba el job `airflow`).
+  3. **Hallazgo real:** las ramas de `gold/compare.py` que *reportan*
+     diferencias (esquemas o filas distintos) nunca se ejecutaron. Todas las
+     pruebas de equivalencia incremental == full refresh dependen de ese
+     comparador, y nada muestra que detecte una diferencia.
+
+**Para cerrar la Fase 6, en orden:**
+
+1. Decidir con el usuario la propuesta pendiente: un test unitario de
+   `compare_warehouses` (dos `.duckdb` chicos, uno con una fila distinta y
+   otro con una columna distinta: reporta ambas) y los grupos 1 y 2 como
+   zonas aceptadas.
+2. Registrar aquí la cifra de cierre y las zonas aceptadas con su motivo.
+3. El usuario revisa la CI de la rama en GitHub (jobs `quality` y `airflow`).
+4. Revisión conjunta; marca **Cerrada** aquí y "Completado" en el README.
+5. El usuario abre y mergea el PR.
+6. Apuntes de la fase en `ecommerce-medallion-pipeline-apuntes/`. En la
+   laptop del trabajo solo están los de las fases 0 a 3; los de 4 y 5 deberían
+   estar en la PC de casa.
+
+**Notas para después:**
+
+- Un CSV con dos columnas del mismo nombre no falla: Polars renombra la
+  segunda a `<col>_duplicated_0` y Bronze la guarda así. No se trató en la
+  ADR 0044; Silver solo toma las columnas de su contrato.
+- En la laptop del trabajo, el primer recorrido del fixture de Gold tardó
+  24 min y la suite completa 12 min, frente a ~7 min en la PC de casa.
+  Sospecha: el antivirus corporativo revisa los archivos que dbt escribe.
+  Vale como hallazgo de la Fase 7.
+- Fase 7 propuesta en la laptop del trabajo, que hace de "máquina limpia":
+  clonar en una carpeta nueva y seguir el README al pie de la letra,
+  anotando cada tropiezo; confirmar que se puede usar Docker Desktop. La
+  Fase 8 en la PC de casa, donde están los datos del replay para las
+  capturas.
+
 ---
 
 ### Fase 7 — Contenerización y reproducibilidad end-to-end
