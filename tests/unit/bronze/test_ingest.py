@@ -5,9 +5,9 @@ import polars as pl
 import pytest
 
 from medallion.bronze.hashing import batch_hash
-from medallion.bronze.ingest import TableResult, ingest_day
+from medallion.bronze.ingest import SourceError, TableResult, ingest_day, load_sources
 from medallion.bronze.storage import partition_path, snapshot_path
-from medallion.bronze.tables import EVENT_TABLES, REFERENCE_TABLES
+from medallion.bronze.tables import EVENT_TABLES, REFERENCE_TABLES, REQUIRED_SOURCE_COLUMNS
 from medallion.common.config import PipelineConfig
 
 D15, D16, D17 = date(2017, 3, 15), date(2017, 3, 16), date(2017, 3, 17)
@@ -153,3 +153,115 @@ def test_naive_ingested_at_fails_before_writing_anything(tmp_path: Path) -> None
         ingest_day(D15, _sources(), _config(tmp_path), datetime(2026, 9, 24, 12, 0))
 
     assert not (tmp_path / "bronze").exists()
+
+
+# --- Fuentes validadas al cargarlas (ADR 0044) ---
+
+
+def _write_sources(root: Path, sources: dict[str, pl.DataFrame]) -> PipelineConfig:
+    """Escribe los CSV fuente donde los busca ``load_sources`` y devuelve la config."""
+    raw = root / "raw"
+    raw.mkdir(parents=True, exist_ok=True)
+    for table, df in sources.items():
+        df.write_csv(raw / f"{table}.csv")
+    return _config(root)
+
+
+def test_valid_sources_load_as_text(tmp_path: Path) -> None:
+    sources = _sources()
+    loaded = load_sources(_write_sources(tmp_path, sources))
+
+    assert set(loaded) == {*EVENT_TABLES, *REFERENCE_TABLES}
+    assert all(loaded[t].equals(sources[t]) for t in sources)
+
+
+def test_a_missing_source_file_is_a_source_error(tmp_path: Path) -> None:
+    config = _write_sources(tmp_path, _sources())
+    (tmp_path / "raw" / "sellers.csv").unlink()
+
+    with pytest.raises(SourceError, match=r"sellers: no existe .*sellers\.csv"):
+        load_sources(config)
+
+
+def test_a_source_without_header_is_a_source_error(tmp_path: Path) -> None:
+    config = _write_sources(tmp_path, _sources())
+    (tmp_path / "raw" / "order_payments.csv").write_bytes(b"")
+
+    with pytest.raises(SourceError, match="order_payments: .*no tiene encabezado"):
+        load_sources(config)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"order_id,order_item_id\no1,1,extra\n",
+        b'order_id,order_item_id\n"o1,1\n',
+        b"order_id,order_item_id\no1,\xc3(\n",
+    ],
+    ids=["fila_con_campos_de_mas", "comilla_sin_cerrar", "no_utf8"],
+)
+def test_an_unreadable_source_is_a_source_error(tmp_path: Path, content: bytes) -> None:
+    config = _write_sources(tmp_path, _sources())
+    (tmp_path / "raw" / "order_items.csv").write_bytes(content)
+
+    with pytest.raises(SourceError, match="order_items: .* no se puede leer como CSV"):
+        load_sources(config)
+
+
+@pytest.mark.parametrize(
+    ("table", "column"),
+    [
+        ("orders", "order_id"),
+        ("orders", "order_delivered_customer_date"),
+        ("order_items", "order_id"),
+        ("order_payments", "order_id"),
+        ("order_reviews", "review_creation_date"),
+    ],
+)
+def test_a_source_without_a_routing_column_is_a_source_error(
+    tmp_path: Path, table: str, column: str
+) -> None:
+    sources = _sources()
+    sources[table] = sources[table].drop(column)
+
+    with pytest.raises(SourceError, match=rf"{table}: faltan columnas .*'{column}'"):
+        load_sources(_write_sources(tmp_path, sources))
+
+
+def test_every_event_table_requires_some_column_and_references_none() -> None:
+    # Si se agrega una tabla de eventos, hay que decidir qué columnas usa para rutear.
+    assert all(REQUIRED_SOURCE_COLUMNS[t] for t in EVENT_TABLES)
+    assert all(REQUIRED_SOURCE_COLUMNS[t] == () for t in REFERENCE_TABLES)
+
+
+def test_a_source_with_a_lineage_column_is_a_source_error(tmp_path: Path) -> None:
+    sources = _sources()
+    sources["customers"] = sources["customers"].with_columns(ingested_at=pl.lit("ayer"))
+
+    with pytest.raises(SourceError, match=r"customers: columnas con nombre reservado.*ingested_at"):
+        load_sources(_write_sources(tmp_path, sources))
+
+
+def test_every_problem_is_reported_at_once(tmp_path: Path) -> None:
+    sources = _sources()
+    sources["orders"] = sources["orders"].drop("order_approved_at")
+    config = _write_sources(tmp_path, sources)
+    (tmp_path / "raw" / "geolocation.csv").unlink()
+
+    with pytest.raises(SourceError) as error:
+        load_sources(config)
+
+    assert "orders: faltan columnas" in str(error.value)
+    assert "geolocation: no existe" in str(error.value)
+
+
+def test_extra_source_columns_reach_bronze_untouched(tmp_path: Path) -> None:
+    sources = _sources()
+    sources["order_items"] = sources["order_items"].with_columns(columna_nueva=pl.lit("x"))
+    config = _write_sources(tmp_path, sources)
+
+    ingest_day(D15, load_sources(config), config, INGESTED_AT)
+
+    stored = _partition(tmp_path, "order_items", D15)
+    assert stored["columna_nueva"].to_list() == ["x", "x"]
+    assert stored.schema["columna_nueva"] == pl.String
