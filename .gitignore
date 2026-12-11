@@ -3,6 +3,8 @@ __pycache__/
 *.pyc
 .mypy_cache/
 .pytest_cache/
+.coverage
+.coverage.*
 .ruff_cache/
 
 # Entornos
