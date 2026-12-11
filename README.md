@@ -110,7 +110,8 @@ ecommerce-medallion-pipeline/
 ├── tests/
 │   ├── unit/              # espejo de las capas de src/medallion/
 │   ├── integration/       # flujos completos (CSV → Bronze → Silver → Gold) y propiedades por día
-│   └── airflow/           # escenarios en Airflow real, dentro de la imagen (fallos, reintentos, rebobinar, alertas)
+│   ├── airflow/           # escenarios en Airflow real, dentro de la imagen (fallos, reintentos, rebobinar, alertas)
+│   └── docs/              # que la matriz de docs/testing.md cite tests que existen
 ├── config/                # pipeline.yaml: almacenamiento, archivos fuente, plazo de gracia
 ├── dags/                  # DAG medallion_diario y su lógica pura (medallion_dag/, sin importar medallion)
 ├── data/                  # raw/ bronze/ silver/ gold/ — fuera de git
@@ -118,6 +119,7 @@ ecommerce-medallion-pipeline/
 ├── notebooks/             # solo exploración (no forma parte del pipeline)
 ├── docs/
 │   ├── schemas.md         # contratos de datos de las 3 capas
+│   ├── testing.md         # estrategia de tests y matriz de casos borde por capa
 │   └── decisions/         # plan por fases y ADRs
 ├── .claude/               # contexto de Claude Code: reglas, skills, permisos y hooks (ADR 0038)
 ├── .github/workflows/     # CI
@@ -245,6 +247,7 @@ select estado, count(distinct order_id) as pedidos from fct_pedidos group by est
 
 ```bash
 uv run pytest                 # suite completa (unit + integration)
+uv run pytest --cov           # la misma suite, con reporte de cobertura
 uv run ruff check .           # lint
 uv run ruff format --check .  # formato
 uv run sqlfmt --check dbt     # formato del SQL de dbt
@@ -253,7 +256,9 @@ uv run mypy src dags tests .claude/hooks  # type-check (strict)
 uv run pre-commit install     # una vez por clon: corre ruff y mypy antes de cada commit
 ```
 
-Los mismos checks corren en CI (`.github/workflows/ci.yml`) en cada push y en cada PR contra `main`.
+Los mismos checks corren en CI (`.github/workflows/ci.yml`) en cada push y en cada PR contra `main`, con la cobertura reportada (sin umbral mínimo).
+
+Qué caso borde (batch vacío, duplicados, columnas faltantes, tipos inválidos, fail-fast) prueba cada test, capa por capa: [`docs/testing.md`](docs/testing.md).
 
 ### Airflow: el pipeline día a día
 

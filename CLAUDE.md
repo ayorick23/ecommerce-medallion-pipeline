@@ -13,6 +13,7 @@ portafolio profesional.
   cada una, stack e índice de ADRs.
 - `docs/decisions/NNNN-*.md`: las decisiones de arquitectura (ADRs).
 - `docs/schemas.md`: contratos de datos de las tres capas.
+- `docs/testing.md`: estrategia de tests y matriz de casos borde por capa.
 
 ## Comandos
 
@@ -23,6 +24,7 @@ uv run silver-build --dia AAAA-MM-DD       # Silver a la fecha D
 uv run gold-build --dia AAAA-MM-DD         # Gold a la fecha D (dbt build + publicación atómica)
 uv run gold-dbt <args>                     # dbt con las rutas del pipeline, para desarrollo
 uv run pytest                              # suite completa (~7 min: los tests de Gold corren dbt)
+uv run pytest --cov                        # con reporte de cobertura (la CI lo corre así, sin umbral)
 uv run ruff check . && uv run ruff format --check . && uv run mypy src dags tests .claude/hooks
 uv run sqlfmt --check dbt                  # formato del SQL de dbt
 docker compose build && docker compose up -d   # Airflow con la imagen propia (rehacer tras cambiar src/ o dbt/)
@@ -50,7 +52,9 @@ todo, tests incluidos, en cada push.
 - **Tests:** `tests/unit/` es espejo de `src/medallion/`, y `tests/unit/dags/`
   de la lógica pura de `dags/medallion_dag/` (sin Airflow); `tests/integration/`
   cruza capas; `tests/airflow/` maneja contenedores de la imagen y se salta si
-  no está `MEDALLION_AIRFLOW_IMAGE`. Las propiedades del criterio de "hecho"
+  no está `MEDALLION_AIRFLOW_IMAGE`; `tests/docs/` verifica que la matriz de
+  `docs/testing.md` cite tests que existen (un test nuevo de un caso borde va
+  también a la matriz). Las propiedades del criterio de "hecho"
   se prueban (p. ej. recorriendo cada día del rango), no se asumen. En
   `tests/integration/conftest.py`, `shared_bronze` es **solo** para tests de
   lectura; los que escriben usan `silver_env`.
