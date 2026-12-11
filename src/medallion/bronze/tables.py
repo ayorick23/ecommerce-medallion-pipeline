@@ -29,3 +29,13 @@ REFERENCE_TABLES: Final = (
     "geolocation",
     "category_translation",
 )
+
+# Columnas de cada fuente que Bronze usa para rutear (ADR 0044). Las demás
+# columnas, del contrato o extra, pasan como texto; el contrato lo valida Silver.
+# Si una regla de routing.py empieza a usar otra columna, va aquí.
+REQUIRED_SOURCE_COLUMNS: Final[dict[str, tuple[str, ...]]] = {
+    "orders": ("order_id", *ORDER_EVENT_ANCHORS),
+    **dict.fromkeys(ORDER_CHILD_TABLES, ("order_id",)),
+    "order_reviews": (REVIEW_ANCHOR,),
+    **dict.fromkeys(REFERENCE_TABLES, ()),
+}
