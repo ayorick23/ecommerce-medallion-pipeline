@@ -119,6 +119,15 @@ con el esquema del batch: dice "Bronze(D) corrió y no hubo filas", y
 Silver(D) exige la partición D de cada tabla de eventos (ADR 0043).
 Reprocesar un día que se quedó sin filas la reemplaza por una vacía.
 
+**Fuentes validadas al cargarlas** (ADR 0044): antes de rutear, cada CSV
+tiene que existir, tener encabezado, traer las columnas que Bronze usa
+(`order_id` y las anclas en `orders`, `order_id` en `order_items` y
+`order_payments`, `review_creation_date` en `order_reviews`) y no traer
+columnas con nombre de linaje. Si no, falla con `SourceError`, que en
+Airflow es un fallo determinista (código 3). Las columnas extra se aceptan
+y se guardan como texto; las del contrato que Bronze no usa las valida
+Silver.
+
 **Escritura atómica** (ADR 0015): cada archivo se escribe en `_staging/` y
 se mueve a su destino con un reemplazo atómico de archivo. Solo
 almacenamiento local en la Fase 2; una raíz remota falla explícitamente.

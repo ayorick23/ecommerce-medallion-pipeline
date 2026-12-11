@@ -375,6 +375,66 @@ inválidos, disparo de fail-fast.
 **Aprendizaje:** testing de pipelines de datos con fixtures pequeños
 (DataFrames Polars sintéticos), no "que corra sin error".
 
+**Punto de partida (auditoría del 2026-12-11):** las fases 2 a 5 ya
+dejaron unos 216 tests, y casi todos los casos borde del entregable tienen
+el suyo. Cruzando caso por capa aparecieron dos huecos. El primero es
+real: si un CSV fuente no existe o le falta una columna que Bronze usa,
+Polars lanza `FileNotFoundError` o `ColumnNotFoundError`. Ninguna de las
+dos está en `DETERMINISTIC_ERRORS`, así que la task sale con código 1 y
+Airflow la reintenta como si fuera transitoria: dos reintentos y diez
+minutos de retraso en la alerta, para un error de datos (ADR 0041). Lo
+mismo pasa con un CSV sin encabezado o con una columna que choca con las
+de linaje. El segundo hueco es de forma: el hecho vacío en Gold (el bug de la marca de
+agua de la Fase 4) solo está cubierto de manera implícita por el fixture,
+sin un test con nombre propio.
+
+**Diseño cerrado (2026-12-11):**
+
+- **Fuentes de Bronze validadas al cargarlas:** `load_sources` comprueba
+  cada CSV antes de rutear nada:
+  - que exista y se pueda leer como CSV con encabezado;
+  - que traiga las columnas que Bronze usa (por tabla, en `tables.py`):
+    `order_id` y las anclas en `orders`, `order_id` en las hijas y
+    `review_creation_date` en `order_reviews`;
+  - que ninguna columna se llame como una de linaje.
+
+  Si algo falla, lanza un error nuevo de Bronze que entra en
+  `DETERMINISTIC_ERRORS`, y la task sale con código 3. Las **columnas
+  extra se aceptan** y llegan a Bronze sin tocar: Bronze es schema-on-read
+  (ADR 0011). Las columnas del contrato que Bronze no usa las valida Silver,
+  que ya falla si falta alguna (ADR 0044).
+- **Matriz de casos borde en `docs/testing.md`:** casos (batch vacío,
+  duplicados, columnas faltantes, tipos inválidos, disparo de fail-fast)
+  por capa (Bronze, Silver, Gold y orquestación). Cada celda enlaza al test
+  que lo prueba, o explica por qué el caso no aplica en esa capa.
+- **Tests explícitos para los huecos:** fuente inexistente, ilegible,
+  sin una columna requerida y con una columna de linaje, cada una con
+  código 3 de punta a punta; columnas extra que llegan intactas; un hecho
+  vacío en Gold que no bloquea las cargas incrementales siguientes.
+- **Cobertura con `pytest-cov`, sin umbral:** la CI la reporta (líneas sin
+  cubrir incluidas) para encontrar código sin probar. No hay mínimo: un
+  umbral invita a escribir tests de relleno, que es lo contrario del
+  aprendizaje de esta fase.
+
+**Criterio de "hecho":** propiedades probadas, no asumidas:
+
+1. **Fuentes inválidas:** archivo inexistente, CSV ilegible o sin
+   encabezado, columna requerida faltante y columna de linaje terminan en el
+   error nuevo de Bronze y en código 3 de `medallion.orchestration`. Cada caso
+   tiene su test, y un CSV con columnas extra se ingiere con esas columnas
+   intactas.
+2. **Hecho vacío en Gold:** un test con nombre propio muestra que una carga
+   incremental sobre un hecho sin filas no bloquea las siguientes y da lo
+   mismo que el full refresh.
+3. **Matriz:** `docs/testing.md` cubre los cinco casos por capa, y un test
+   verifica que cada test que la matriz cita existe en la suite, para que la
+   tabla no se desactualice en silencio.
+4. **Cobertura:** la CI reporta la cobertura de `src/` y `dags/`; la cifra
+   de cierre y las zonas sin cubrir que se aceptan, con su motivo, quedan
+   registradas aquí.
+5. **Cierre:** CI en verde, ADR, `plan-fases.md`, README (estado y
+   sección de tests) y CLAUDE.md actualizados.
+
 ---
 
 ### Fase 7 — Contenerización y reproducibilidad end-to-end
@@ -493,3 +553,4 @@ Cada decisión de diseño no trivial vive como archivo independiente en
 | [0041](0041-airflow-venv-aislado-contrato-codigos-salida.md) | Pipeline en un venv aparte de Airflow, con un contrato por código de salida | Aceptada |
 | [0042](0042-airflow-sin-sensores-alertas-por-correo.md) | Sin sensores; alertas por correo activadas por despliegue | Aceptada |
 | [0043](0043-bronze-particion-vacia-silver-exige-dia.md) | Bronze escribe la partición de cada día aunque esté vacía, y Silver(D) la exige | Aceptada |
+| [0044](0044-bronze-valida-fuentes-al-cargarlas.md) | Bronze valida sus fuentes al cargarlas: una fuente inválida es un fallo determinista | Aceptada |
