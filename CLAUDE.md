@@ -59,7 +59,11 @@ todo, tests incluidos, en cada push.
   `tests/integration/conftest.py`, `shared_bronze` es **solo** para tests de
   lectura; los que escriben usan `silver_env`.
 - **Datos:** `data/` queda fuera de git y sin DVC (ADR 0010): todo se
-  regenera con un replay. `data/raw/` es la fuente: nunca se modifica.
+  regenera con un replay. `data/raw/` es la fuente: nunca se modifica, y
+  sus CSV se verifican con los checksums del README (ADR 0045).
+- **Reproducibilidad:** un cambio en el compose, el `Dockerfile` o el README
+  pide repetir el ensayo desde cero de la ADR 0045 (clon limpio, backfill
+  hasta 2017-01-31 y Gold == full refresh).
 
 ## Cómo colaborar
 

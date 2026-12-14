@@ -74,6 +74,17 @@ services:
   airflow-scheduler:
     <<: *airflow-common
     command: scheduler
+    # El scheduler sirve /health en el 8974 solo dentro del contenedor (no se
+    # publica): responde mientras su heartbeat esté al día.
+    environment:
+      <<: *airflow-common-env
+      AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8974/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
     depends_on:
       airflow-init:
         condition: service_completed_successfully

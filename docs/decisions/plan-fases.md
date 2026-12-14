@@ -529,6 +529,137 @@ completo desde cero; variables de entorno documentadas; healthchecks.
 **Aprendizaje:** reproducibilidad real — que otra persona pueda clonar el
 repo y levantarlo sin ayuda tuya.
 
+**Ensayo desde cero (2026-12-14):** en la laptop del trabajo se clonó `main`
+(`ecdcd19`) en una carpeta nueva y se siguió el README al pie de la letra,
+con los 9 CSV de Olist copiados en `data/raw/` en lugar de bajarlos de
+Kaggle. La caché de uv estaba caliente, así que `uv sync` no mide una
+máquina virgen. No había ninguna imagen `medallion-airflow`, así que el
+build fue real.
+
+| Paso | Resultado | Tiempo |
+| --- | --- | --- |
+| `git clone` + `uv sync --all-groups` | Bien | 2 s + 15 s |
+| `bronze-replay --desde 2016-09-04 --hasta 2016-10-10` | Escribe Bronze, pero sale con código 1 (tropiezo 2) | 49 s |
+| `silver-build --dia 2016-10-10` | Bien | 10 s |
+| `gold-dbt deps` + `gold-build --dia 2016-10-10` | Bien, 130 nodos de dbt en PASS | 25 s + 34 s |
+| `docker compose build` | Bien, imagen de 3.8 GB | 130 s |
+| `docker compose up -d` | `airflow-init` termina con 0; Postgres y webserver healthy | 18 s |
+| DAG `medallion_diario`, con `data/` vacío | Carga sin errores y arranca pausado; despausado, 10 corridas en `success` sin reintentos | 18–32 s por día |
+
+Tropiezos:
+
+1. **Nombre del proyecto de Compose.** Sale del nombre de la carpeta. Un
+   clon con el nombre por defecto, en una máquina donde ya corrió el stack,
+   reusa el volumen de Postgres anterior (`ecommerce-medallion-pipeline_postgres-db-volume`):
+   Airflow no arranca de cero. En el ensayo se evitó clonando con otro nombre.
+2. **Bug: `bronze-replay` sale con código 1 con la salida redirigida.** El
+   resumen final (`replay.py:96`) imprime una `→`. En Windows, con stdout
+   hacia un pipe o un archivo, Python usa cp1252 y lanza `UnicodeEncodeError`
+   después de escribir los datos. En una consola interactiva no pasa. Es el
+   único `print` de `src/` con un carácter fuera de cp1252.
+3. **Bug: la imagen no usa el uv fijado.** `apache/airflow:2.10.4` trae uv
+   0.4.29 en `/home/airflow/.local/bin`, que va antes en el `PATH` que el
+   `/usr/local/bin/uv` 0.12.3 que copia el `Dockerfile`. El build corre con
+   el uv viejo, que no reconoce `[tool.uv.build-backend]` y avisa que no
+   puede leer `pyproject.toml`. Funcionó, pero la versión fijada no es la
+   que corre.
+4. **Pausar el DAG deja la corrida en curso a medias.** La task siguiente
+   queda en `scheduled` hasta despausar (comportamiento de Airflow 2). No
+   está en la sección de operación del README.
+5. **Menor:** el primer `gold-build`, sin un Gold anterior, imprime
+   "publicado (incremental)".
+
+**Diseño cerrado (2026-12-14):**
+
+- **Validación desde cero = rango corto + equivalencia.** Un clon limpio,
+  con la caché de uv vacía (`UV_CACHE_DIR` apuntando a una carpeta nueva),
+  sigue el README. Airflow corre `airflow dags backfill` de 2016-09-04 a
+  2017-01-31 (~150 días, ~1 h). El backfill tiene rango explícito, así que
+  no hay que pausar a mano. Al final, el Gold que dejó Airflow tiene que ser
+  igual (`compare_warehouses`) al de un `gold-build --full-refresh` del
+  mismo día sobre el mismo Silver. El replay completo de 774 días ya se hizo
+  en la Fase 5 y no se repite.
+- **Compose sin `name:` fijo.** El choque del tropiezo 1 solo aparece con
+  dos copias en la misma máquina. El README explica cómo arrancar Airflow de
+  cero (`docker compose down -v`).
+- **Arreglos:**
+  - El resumen de `bronze-replay` sin caracteres fuera de cp1252, con un
+    test que corre el CLI en un subproceso con `PYTHONIOENCODING=cp1252`.
+  - El `Dockerfile` usa `/usr/local/bin/uv` con la ruta completa y falla si
+    la versión no es la fijada.
+  - Healthcheck del scheduler (`/health` en el puerto 8974, Airflow 2.10).
+  - El primer `gold-build` sin Gold anterior se anuncia "desde cero, sin
+    Gold anterior", no "incremental".
+- **Variables de entorno en una tabla del README:** variable, quién la lee,
+  si es obligatoria y para qué. `.env.example` queda como plantilla. Las
+  internas (`MEDALLION_SILVER_URI`, `MEDALLION_GOLD_DB`, `PIPELINE_HOME`)
+  quedan documentadas en el código.
+- **Dataset verificable:** el README lista el SHA-256 de cada uno de los 9
+  CSV, con un comando de una línea para comprobarlos y el comando opcional
+  de la CLI de Kaggle para bajarlos. No hay código nuevo en el pipeline.
+- **Operación:** el README explica que pausar el DAG deja la corrida en
+  curso a medias hasta despausar.
+
+**Criterio de "hecho":**
+
+1. **Ensayo final desde cero:** clon limpio con la caché de uv vacía,
+   siguiendo solo el README. Build, `up -d` con los cuatro servicios en
+   orden (`airflow-init` termina con 0; Postgres, webserver y scheduler
+   healthy), backfill de 2016-09-04 a 2017-01-31 con todas las corridas en
+   `success`, y Gold de Airflow == full refresh del mismo día. La bitácora,
+   con sus tiempos, queda registrada aquí.
+2. **Bugs del ensayo:** `bronze-replay` termina con 0 con la salida
+   redirigida en cp1252 (con su test), y el build usa el uv fijado (lo
+   verifica el propio `Dockerfile`).
+3. **Healthchecks:** los servicios largos (Postgres, webserver y scheduler)
+   tienen el suyo, y el ensayo los ve en `healthy`.
+4. **Documentación:** el README tiene la tabla de variables de entorno, los
+   checksums del dataset, cómo empezar de cero y qué pasa al pausar el DAG.
+5. **Cierre:** CI en verde, ADR, `plan-fases.md`, README y CLAUDE.md
+   actualizados.
+
+**Ensayo final (2026-12-14):** clon limpio de `feat/fase-7-reproducibilidad`
+(`37675e2`) en una carpeta nueva, siguiendo solo el README. La caché de uv y
+los Python de uv apuntaban a carpetas vacías (`UV_CACHE_DIR`,
+`UV_PYTHON_INSTALL_DIR`), y la imagen se construyó sin caché de build. Los 9
+CSV se copiaron en `data/raw/` (el comando de Kaggle no se probó) y se
+verificaron con el bloque de checksums del README.
+
+| Paso | Resultado | Tiempo |
+| --- | --- | --- |
+| `git clone` | Bien | 2 s |
+| `uv sync --all-groups` | Bien; baja CPython 3.12.13 | 123 s |
+| Checksums del README | Los 9 CSV en `OK` | — |
+| `docker compose build` | Bien, imagen de 3.81 GB; el chequeo del uv fijado pasa | 112 s |
+| `docker compose up -d` | `airflow-init` termina con 0; Postgres healthy a los 19 s, webserver a los 49 s y scheduler a los 50 s; el DAG carga sin errores | 18 s |
+| `airflow dags backfill` 2016-09-04 a 2017-01-31 | 150 de 150 corridas en `success`; 450 tasks, 0 fallidas | 5273 s (~35 s por día) |
+| `gold-build --dia 2017-01-31 --full-refresh` | Bien, anunciado como "full refresh" | 65 s |
+| `compare_warehouses` (Gold de Airflow vs full refresh) | `[]`: 11 tablas y 42 660 filas iguales | — |
+
+Una sola tarea pidió un reintento: `silver` del 2016-12-14 falló con
+`OSError: Cannot allocate memory` al leer Bronze con Polars. Salió con
+código 1, Airflow la reintentó a los 5 min como pide la ADR 0041 y pasó.
+Docker tenía 16 GB y 16 CPU. Fue presión de memoria transitoria, no un
+fallo determinista.
+
+**Cerrada (2026-12-14):** los 5 puntos se cumplieron. El ensayo final
+siguió solo el README, de un clon limpio a un Gold de Airflow idéntico al
+full refresh. Se arreglaron los dos bugs del primer ensayo (cp1252 en
+`bronze-replay`, con su test, y el uv fijado, con su verificación en el
+propio `Dockerfile`). Los tres servicios largos tienen healthcheck y
+llegaron a `healthy`. El README documenta las variables de entorno, los
+checksums, cómo empezar de cero y qué pasa al pausar el DAG. La decisión
+quedó en la ADR 0045 y `CLAUDE.md` pide repetir el ensayo al tocar el
+compose, el `Dockerfile` o el README.
+
+**Notas para después:**
+
+- El comando de Kaggle del README no se probó: en la laptop del trabajo no
+  hay credenciales. Vale probarlo en la PC de casa.
+- El `OSError` de memoria de Silver no se repitió en las 149 corridas
+  restantes. Si vuelve a aparecer, hay que medir el pico de memoria de
+  `read_bronze` (lee todas las particiones hasta el día D).
+
 ---
 
 ### Fase 8 — Documentación y narrativa de portafolio
@@ -638,3 +769,4 @@ Cada decisión de diseño no trivial vive como archivo independiente en
 | [0042](0042-airflow-sin-sensores-alertas-por-correo.md) | Sin sensores; alertas por correo activadas por despliegue | Aceptada |
 | [0043](0043-bronze-particion-vacia-silver-exige-dia.md) | Bronze escribe la partición de cada día aunque esté vacía, y Silver(D) la exige | Aceptada |
 | [0044](0044-bronze-valida-fuentes-al-cargarlas.md) | Bronze valida sus fuentes al cargarlas: una fuente inválida es un fallo determinista | Aceptada |
+| [0045](0045-reproducibilidad-ensayo-desde-cero-checksums.md) | Reproducibilidad: el repo se valida con un ensayo desde cero y el dataset se verifica por checksums | Aceptada |

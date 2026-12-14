@@ -65,15 +65,21 @@ def test_run_gold_passes_full_refresh_decision(
     monkeypatch: pytest.MonkeyPatch, as_of: date, expected: bool
 ) -> None:
     calls: list[bool] = []
+
+    def fake_gold_build(
+        dia: date, config: PipelineConfig, built_at: object, full_refresh: bool
+    ) -> dict[str, Any]:
+        calls.append(full_refresh)
+        return {"full_refresh": full_refresh, "desde_cero": full_refresh}
+
     monkeypatch.setattr(orchestration, "warehouse_path", lambda config: Path("unused"))
     monkeypatch.setattr(orchestration, "read_gold_build", lambda path: {"as_of": as_of})
-    monkeypatch.setattr(
-        orchestration,
-        "gold_build",
-        lambda dia, config, built_at, full_refresh: calls.append(full_refresh),
-    )
-    run_gold(D, CONFIG)
+    monkeypatch.setattr(orchestration, "gold_build", fake_gold_build)
+
+    message = run_gold(D, CONFIG)
+
     assert calls == [expected]
+    assert message == f"Gold({D}) publicado ({'full refresh' if expected else 'incremental'})"
 
 
 @pytest.mark.usefixtures("fake_config")

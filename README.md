@@ -28,6 +28,7 @@ El objetivo no es solo mover datos de un lado a otro, sino demostrar las prácti
     - [Construir Gold](#construir-gold)
     - [Tests y calidad de código](#tests-y-calidad-de-código)
     - [Airflow: el pipeline día a día](#airflow-el-pipeline-día-a-día)
+    - [Variables de entorno](#variables-de-entorno)
   - [Roadmap y decisiones de arquitectura](#roadmap-y-decisiones-de-arquitectura)
   - [Fuentes de datos y créditos](#fuentes-de-datos-y-créditos)
   - [Licencia](#licencia)
@@ -143,8 +144,8 @@ ecommerce-medallion-pipeline/
 | 4. Capa Gold: modelado dimensional (dbt)       | ✅ Completado  |
 | 5. Orquestación con Airflow                    | ✅ Completado  |
 | 6. Testing automatizado                        | ✅ Completado  |
-| 7. Contenerización y reproducibilidad          | 🔜 Siguiente   |
-| 8. Documentación y narrativa de portafolio     | ⏳ Pendiente   |
+| 7. Contenerización y reproducibilidad          | ✅ Completado  |
+| 8. Documentación y narrativa de portafolio     | 🔜 Siguiente   |
 
 ## Cómo ejecutarlo
 
@@ -160,6 +161,26 @@ uv sync --all-groups
 ```
 
 **Dataset:** descargar los 9 CSV de [Olist en Kaggle](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) en `data/raw/`, con sus nombres originales (el mapeo tabla → archivo está en [`config/pipeline.yaml`](config/pipeline.yaml)). Los datos no se versionan.
+
+```bash
+# opcional: bajarlos con la CLI de Kaggle (pide un token de API en ~/.kaggle/kaggle.json)
+uvx kaggle datasets download -d olistbr/brazilian-ecommerce -p data/raw --unzip
+
+# comprobar que son los mismos archivos con los que se midieron las cifras de este README
+sha256sum -c <<'EOF'
+983a422239e1712ded753b3bf9ecf47dc73f144d306029dcfa99e70a226883d2  data/raw/olist_customers_dataset.csv
+b514f6fc991b9566aeba02aa5d67e2c3630f034b60a0e05aa0d082a3b66d88d6  data/raw/olist_geolocation_dataset.csv
+0bc4d068c4fe38cbb01bd90e8746e3c613fe7b4baef75fab7b0e329701c3e279  data/raw/olist_order_items_dataset.csv
+4f713964f2815dbbaa40b9488268c55aac3627bfce5aa96cf58d1f3616de3cc0  data/raw/olist_order_payments_dataset.csv
+012b61c7593e34f51fa614efdf802b9c7056ce6aae5307ddb93236e7cfc797d7  data/raw/olist_order_reviews_dataset.csv
+8df58ef3d2d7e9944010f7beecd9b75367f5588ec6e3c91cec19ae3345ef9ecf  data/raw/olist_orders_dataset.csv
+3e6569628a17fbc75fd206ee357b59e20364b9afa90f5b6cd5b4d624c58aa9cc  data/raw/olist_products_dataset.csv
+1f643d2b950373b85735e7794b20986f528d7a000432e7c6f9bcbb44d0846a0e  data/raw/olist_sellers_dataset.csv
+a81f0d1f27b27e7293f761bc79e3ce8f348ee39c4b3ed3e49bde38f478586278  data/raw/product_category_name_translation.csv
+EOF
+```
+
+Cada archivo tiene que dar `OK` (en macOS, `shasum -a 256 -c` en lugar de `sha256sum -c`). Bronze valida la estructura de cada CSV al cargarlo (ADR 0044), pero no su versión: un CSV distinto con las mismas columnas pasaría y daría otras cifras.
 
 ### Replay de Bronze
 
@@ -270,6 +291,8 @@ docker compose build          # imagen propia: Airflow + el pipeline en /opt/med
 docker compose up -d          # Airflow (LocalExecutor) + Postgres; UI en http://localhost:8080
 ```
 
+Con `docker compose ps`, Postgres, el webserver y el scheduler tienen que llegar a `healthy`; `airflow-init` prepara la base, crea el usuario de la UI y termina.
+
 Cada día simulado es una corrida de tres tasks, y las corridas van de a una (`max_active_runs=1`). Entre días, cada task espera a la misma task del día anterior (`depends_on_past`) y también a las que dependen de ella (`wait_for_downstream`): `bronze(D+1)` no arranca hasta que `silver(D)` terminó bien. Por eso un fallo por datos detiene el calendario en ese día, sin saltarlo.
 
 ```mermaid
@@ -310,6 +333,8 @@ El DAG `medallion_diario` arranca pausado. Al despausarlo, hace catchup desde `o
 - **Fallos:** cada task lanza `python -m medallion.orchestration <capa> <día>` en el venv del pipeline. Código 0 es éxito; 3 es un fallo por datos o configuración (`AirflowFailException`, sin reintento) y detiene los días siguientes; cualquier otro se reintenta según `retries` y `retry_delay_minutes`.
 - **Reprocesar un día pasado:** en la UI, *Clear* de la corrida con *Future*. Gold se reconstruye con full refresh cuando D no es posterior a su `as_of`, y los días siguientes vuelven a correr en orden.
 - **Alertas:** con `PIPELINE_ALERTS_ENABLED=true` y el SMTP en `.env` (ver [`.env.example`](.env.example)), un fallo definitivo manda un correo. Si están activas y falta un secreto, el DAG no carga.
+- **Pausar el DAG** detiene también la corrida en curso: su task siguiente queda en `scheduled` y sigue al despausar. Para correr un rango acotado sin pausar a mano: `docker compose exec airflow-scheduler airflow dags backfill -s 2016-09-04 -e 2017-01-31 medallion_diario`.
+- **Empezar de cero:** `docker compose down -v` borra los contenedores y la base de metadatos de Airflow (corridas, estados e historial); `data/` no se toca. Para que también el pipeline arranque de cero, vaciar `data/bronze`, `data/silver` y `data/gold` (nunca `data/raw`). Compose nombra el proyecto y su volumen de Postgres por la carpeta del clon: dos clones con la misma carpeta en una máquina comparten la base de Airflow.
 - **Un solo escritor:** con Airflow activo, Airflow es el único que escribe en `data/`; no corras `bronze-replay`, `silver-build` ni `gold-build` sobre la misma raíz al mismo tiempo.
 
 **Replay completo en Airflow**, sin tocar `data/`: el override monta `data-airflow/` como raíz y `data/raw` en solo lectura.
@@ -322,6 +347,21 @@ docker compose -p medallion-replay -f docker-compose.yml -f docker-compose.repla
 **Replay completo en números** (2026-12-06, Docker Desktop sobre Windows): 774 corridas en `success` sin un solo reintento, en 6 h 09 min (de 18 s por día al principio a 34 s al final, a medida que crece Gold). Silver y Gold terminan en el último día, y Gold es idéntico, fila por fila, al construido con full refresh. El replay encontró además un bug que los tests no veían: el primer día de Olist no tiene reviews y Silver lo tomaba por "Bronze no ingerido" (ADR 0043).
 
 ![Vista Grid de Airflow después del replay: las tasks bronze, silver y gold de cada día en success](docs/img/airflow-grid-replay.png)
+
+### Variables de entorno
+
+Ninguna es obligatoria para correr el pipeline: los parámetros viven en [`config/pipeline.yaml`](config/pipeline.yaml). `docker compose` lee `.env` si existe (plantilla en [`.env.example`](.env.example)) y lo pasa a los contenedores.
+
+| Variable | La lee | Si no está definida | Para qué |
+| --- | --- | --- | --- |
+| `PIPELINE_CONFIG` | Los comandos del pipeline y el DAG | `config/pipeline.yaml` (en la imagen, `/opt/medallion/config/pipeline.yaml`) | Usar otro YAML de configuración |
+| `PIPELINE_STORAGE_ROOT` | Los comandos del pipeline | Manda `storage.root` del YAML | Cambiar la raíz de almacenamiento de las capas |
+| `AIRFLOW_UID` | `docker compose` | `50000` | UID de los contenedores; en Linux, `id -u`, para que los archivos de `data/` y `logs/` sean tuyos |
+| `AIRFLOW_ADMIN_USER`, `AIRFLOW_ADMIN_PASSWORD` | `airflow-init` | `admin` / `admin` | Usuario de la UI de Airflow |
+| `PIPELINE_ALERTS_ENABLED` | El DAG | Manda `orchestration.alerts.enabled` del YAML (`false`) | `true` o `false`: alertas por correo (ADR 0042) |
+| `PIPELINE_ALERT_EMAIL` | El DAG | Obligatoria con alertas activas: si falta, el DAG no carga | Destinatario de las alertas |
+| `AIRFLOW__SMTP__SMTP_HOST`, `_PORT`, `_USER`, `_PASSWORD`, `_MAIL_FROM` | Airflow | Obligatorias con alertas activas: si falta alguna, el DAG no carga | Servidor de correo de las alertas |
+| `MEDALLION_AIRFLOW_IMAGE` | `tests/airflow/` | Esos tests se omiten | Imagen de Airflow contra la que corren los escenarios |
 
 ## Roadmap y decisiones de arquitectura
 

@@ -16,7 +16,7 @@ import os
 import shutil
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Final
@@ -154,8 +154,10 @@ def gold_build(
 ) -> dict[str, Any]:
     """Construye y publica Gold(``dia``); devuelve los metadatos escritos en ``_gold_build``.
 
-    Si una guarda o ``dbt build`` falla, lanza ``GoldBuildError`` y el
-    ``warehouse.duckdb`` anterior queda intacto.
+    Además de esos metadatos, ``desde_cero`` dice si se partió sin Gold
+    anterior (para anunciarlo, ver ``build_mode``). Si una guarda o
+    ``dbt build`` falla, lanza ``GoldBuildError`` y el ``warehouse.duckdb``
+    anterior queda intacto.
     """
     if built_at.tzinfo is None:
         raise ValueError("built_at debe tener zona horaria (p. ej. datetime.now(UTC))")
@@ -163,6 +165,7 @@ def gold_build(
     manifest = check_silver(config.layer_uri("silver"), dia)
     check_not_backwards(read_gold_build(target), dia, full_refresh)
     silver_built_at = datetime.fromisoformat(manifest["built_at"])
+    from_scratch = full_refresh or not target.is_file()
     rows: dict[str, int] = {}
 
     def build_into(tmp: Path) -> None:
@@ -184,8 +187,16 @@ def gold_build(
         "built_at": built_at.astimezone(UTC).isoformat(),
         "silver_built_at": manifest["built_at"],
         "full_refresh": full_refresh,
+        "desde_cero": from_scratch,
         "filas": rows,
     }
+
+
+def build_mode(info: Mapping[str, Any]) -> str:
+    """Cómo se construyó Gold, para la salida de ``gold-build`` y de Airflow."""
+    if info["full_refresh"]:
+        return "full refresh"
+    return "desde cero, sin Gold anterior" if info["desde_cero"] else "incremental"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -210,8 +221,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     for mart, rows in info["filas"].items():
         print(f"{mart:22} {rows:>9,}")
-    modo = "full refresh" if info["full_refresh"] else "incremental"
-    print(f"\nGold({args.dia}) publicado ({modo}) en {time.perf_counter() - start:.1f} s")
+    print(
+        f"\nGold({args.dia}) publicado ({build_mode(info)}) en {time.perf_counter() - start:.1f} s"
+    )
     return 0
 
 

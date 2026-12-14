@@ -3,9 +3,17 @@
 # Airflow vive en su entorno (el de la imagen oficial) y el pipeline en
 # /opt/medallion/.venv, con exactamente las versiones de uv.lock: lo mismo que
 # probó la CI. El DAG no importa medallion; lanza ese venv como proceso.
-FROM apache/airflow:2.10.4-python3.12
+#
+# uv se fija aquí y solo aquí. La imagen de Airflow trae su propio uv (0.4.x)
+# en /home/airflow/.local/bin, que va antes en el PATH: por eso se llama siempre
+# por su ruta, y el build falla si el venv no lo creó la versión fijada.
+ARG UV_VERSION=0.12.3
+FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
 
-COPY --from=ghcr.io/astral-sh/uv:0.12.3 /uv /usr/local/bin/uv
+FROM apache/airflow:2.10.4-python3.12
+ARG UV_VERSION
+
+COPY --from=uv /uv /usr/local/bin/uv
 
 USER root
 # git: dbt instala dbt-utils desde su repo, no desde el hub (ADR 0036).
@@ -28,10 +36,12 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/medallion/.venv \
 # Primero solo las dependencias: esta capa se reutiliza mientras no cambie el lock.
 # --locked falla si uv.lock no está al día con pyproject.toml, en vez de resolver.
 COPY --chown=airflow:0 pyproject.toml uv.lock .python-version README.md ./
-RUN uv sync --locked --no-dev --group gold --no-install-project
+RUN /usr/local/bin/uv sync --locked --no-dev --group gold --no-install-project
 
 COPY --chown=airflow:0 src ./src
-RUN uv sync --locked --no-dev --group gold --no-editable
+RUN /usr/local/bin/uv sync --locked --no-dev --group gold --no-editable \
+    && grep -qx "uv = ${UV_VERSION}" .venv/pyvenv.cfg \
+    || { echo "el venv no lo creó uv ${UV_VERSION}:" >&2; cat .venv/pyvenv.cfg >&2; exit 1; }
 
 # dbt corre desde /opt/medallion (DBT_PROJECT_DIR es relativo). config/ se copia
 # solo para `gold-dbt deps`; en ejecución, el compose monta el del repo encima.

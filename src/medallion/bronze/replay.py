@@ -93,7 +93,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(_day_line(dia, results))
 
     summary = " ".join(f"{t}={n}" for t, n in totals.items())
-    print(f"\n{days} días ({desde} → {hasta}) en {time.perf_counter() - start:.1f} s")
+    print(f"\n{days} días ({desde} a {hasta}) en {time.perf_counter() - start:.1f} s")
     print(f"Filas escritas: {summary}")
     return 0
 
