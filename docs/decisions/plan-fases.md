@@ -435,7 +435,8 @@ sin un test con nombre propio.
 5. **Cierre:** CI en verde, ADR, `plan-fases.md`, README (estado y
    sección de tests) y CLAUDE.md actualizados.
 
-**Avance al 2026-12-11** (rama `feat/fase-6-testing`, con push, sin PR):
+**Avance al 2026-12-11** (rama `feat/fase-6-testing`, mergeada después en
+el PR #16):
 
 - Hechos: criterio 1 (ADR 0044, `SourceError`, código 3 probado de punta a
   punta con los CSV reales), criterio 2 (test del hecho vacío, visto en rojo
@@ -458,17 +459,44 @@ sin un test con nombre propio.
      pruebas de equivalencia incremental == full refresh dependen de ese
      comparador, y nada muestra que detecte una diferencia.
 
+**Cobertura de cierre (2026-12-14, rama `feat/fase-6-cierre`):**
+
+- El hallazgo del grupo 3 se resolvió con `tests/unit/gold/test_compare.py`:
+  dos `.duckdb` chicos con una fila distinta, una fila duplicada en un solo
+  lado, un esquema distinto (columna extra, renombrada o de otro tipo) y una
+  tabla en un solo lado. Cada caso aparece en el reporte, y la metadata
+  (`_gold_build`) y las vistas no cuentan. Se vio en rojo rompiendo el
+  comparador de tres maneras: `EXCEPT ALL` en un solo sentido, `EXCEPT` sin
+  `ALL` y sin comparar esquemas. `compare.py` quedó al 100 %.
+- Suite completa: 345 tests en verde y 4 omitidos (los de Airflow).
+- **Cifra de cierre: 93 %** con ramas (994 sentencias, 194 ramas; 24 de 32
+  archivos al 100 %).
+- **Zonas sin cubrir que se aceptan**, con su motivo:
+  1. `dags/medallion_diario.py` (0 %): importa Airflow, que no está en el
+     entorno de la suite. Lo cubren `check_dag.py` y el job `airflow`.
+  2. `if __name__ == "__main__"` de `bronze/replay.py`, `silver/build.py`,
+     `gold/build.py`, `gold/feriados.py` y `orchestration.py`: solo delegan
+     en `main()`, que tiene sus tests (salvo los dos puntos siguientes).
+  3. Salida por pantalla y herramientas de desarrollo: el resumen de éxito
+     de `gold-build` (`gold/build.py:211-215`), el camino de éxito de
+     `gold-dbt` (`gold/dbt.py:79-82`) y `main` de `feriados`
+     (`gold/feriados.py:50-54`), que regenera un seed versionado. Probarlos
+     solo comprobaría `print`; la lógica que llaman tiene sus propios tests.
+  4. Guardas contra errores de programación, que ningún dato puede activar:
+     una tabla de eventos sin regla de ruteo (`bronze/ingest.py:110`), un
+     `_gold_build` sin filas (`gold/build.py:64`) y un `built_at` sin zona
+     horaria (`silver/build.py:122`).
+  5. `run_bronze` y `run_silver` de `orchestration.py` con éxito
+     (líneas 60-62 y 66-67): los ejecuta Airflow y los prueba el job
+     `airflow`, no la suite local.
+
 **Para cerrar la Fase 6, en orden:**
 
-1. Decidir con el usuario la propuesta pendiente: un test unitario de
-   `compare_warehouses` (dos `.duckdb` chicos, uno con una fila distinta y
-   otro con una columna distinta: reporta ambas) y los grupos 1 y 2 como
-   zonas aceptadas.
-2. Registrar aquí la cifra de cierre y las zonas aceptadas con su motivo.
-3. El usuario revisa la CI de la rama en GitHub (jobs `quality` y `airflow`).
-4. Revisión conjunta; marca **Cerrada** aquí y "Completado" en el README.
-5. El usuario abre y mergea el PR.
-6. Apuntes de la fase en `ecommerce-medallion-pipeline-apuntes/`. En la
+1. El usuario revisa la CI de `feat/fase-6-cierre` en GitHub (jobs
+   `quality` y `airflow`).
+2. Revisión conjunta; marca **Cerrada** aquí y "Completado" en el README.
+3. El usuario abre y mergea el PR.
+4. Apuntes de la fase en `ecommerce-medallion-pipeline-apuntes/`. En la
    laptop del trabajo solo están los de las fases 0 a 3; los de 4 y 5 deberían
    estar en la PC de casa.
 
