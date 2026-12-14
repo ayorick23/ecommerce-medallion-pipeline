@@ -11,6 +11,7 @@ from medallion.common.storage import STAGING_DIR, StorageError
 from medallion.gold import build
 from medallion.gold.build import (
     GoldBuildError,
+    build_mode,
     check_not_backwards,
     gold_build,
     read_gold_build,
@@ -126,6 +127,38 @@ def test_full_refresh_starts_empty(root: Path, fake_dbt: FakeDbt) -> None:
     assert fake_dbt.calls[-1] == ["build", "--full-refresh"]
     assert fake_dbt.rows_seen == [0, 0]
     assert info["full_refresh"] is True
+
+
+def test_build_mode_tells_a_first_build_from_an_incremental_one(
+    root: Path, fake_dbt: FakeDbt
+) -> None:
+    # Sin Gold anterior, dbt construye todo aunque no se pida --full-refresh:
+    # anunciarlo como "incremental" confundía (ensayo de la Fase 7).
+    first = gold_build(D, _config(root), BUILT_AT)
+    second = gold_build(D, _config(root), BUILT_AT)
+    refresh = gold_build(D, _config(root), BUILT_AT, full_refresh=True)
+
+    assert build_mode(first) == "desde cero, sin Gold anterior"
+    assert build_mode(second) == "incremental"
+    assert build_mode(refresh) == "full refresh"
+    assert first["full_refresh"] is False  # _gold_build registra lo que se pidió
+
+
+def test_main_announces_the_build_mode(
+    root: Path, fake_dbt: FakeDbt, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = root / "pipeline.yaml"
+    config.write_text(
+        f"storage:\n  root: {root.as_posix()}\nsources:\n  orders: a.csv\n"
+        "silver:\n  early_arriving_grace_days: 120\n",
+        encoding="utf-8",
+    )
+    args = ["--dia", D.isoformat(), "--config", str(config)]
+
+    assert build.main(args) == 0
+    assert f"Gold({D}) publicado (desde cero, sin Gold anterior)" in capsys.readouterr().out
+    assert build.main(args) == 0
+    assert f"Gold({D}) publicado (incremental)" in capsys.readouterr().out
 
 
 def test_rerunning_same_day_is_allowed(root: Path, fake_dbt: FakeDbt) -> None:

@@ -24,7 +24,7 @@ from medallion.bronze.ingest import SourceError, ingest_day, load_sources
 from medallion.bronze.routing import RoutingError
 from medallion.common.config import ConfigError, PipelineConfig, load_config
 from medallion.common.storage import StorageError
-from medallion.gold.build import GoldBuildError, gold_build, read_gold_build
+from medallion.gold.build import GoldBuildError, build_mode, gold_build, read_gold_build
 from medallion.gold.dbt import warehouse_path
 from medallion.silver.build import silver_build
 from medallion.silver.validation import SilverValidationError
@@ -69,8 +69,8 @@ def run_silver(dia: date, config: PipelineConfig) -> str:
 
 def run_gold(dia: date, config: PipelineConfig) -> str:
     full_refresh = gold_needs_full_refresh(read_gold_build(warehouse_path(config)), dia)
-    gold_build(dia, config, _utc_now(), full_refresh)
-    return f"Gold({dia}) publicado ({'full refresh' if full_refresh else 'incremental'})"
+    info = gold_build(dia, config, _utc_now(), full_refresh)
+    return f"Gold({dia}) publicado ({build_mode(info)})"
 
 
 LAYERS: Final[dict[str, Callable[[date, PipelineConfig], str]]] = {

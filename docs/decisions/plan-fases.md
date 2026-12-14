@@ -588,7 +588,8 @@ Tropiezos:
   - El `Dockerfile` usa `/usr/local/bin/uv` con la ruta completa y falla si
     la versión no es la fijada.
   - Healthcheck del scheduler (`/health` en el puerto 8974, Airflow 2.10).
-  - El primer `gold-build` sin Gold anterior se anuncia como full refresh.
+  - El primer `gold-build` sin Gold anterior se anuncia "desde cero, sin
+    Gold anterior", no "incremental".
 - **Variables de entorno en una tabla del README:** variable, quién la lee,
   si es obligatoria y para qué. `.env.example` queda como plantilla. Las
   internas (`MEDALLION_SILVER_URI`, `MEDALLION_GOLD_DB`, `PIPELINE_HOME`)
