@@ -5,6 +5,9 @@ tocar lo ya escrito, y reprocesar días ya ingeridos da el mismo resultado, sin
 duplicar ni corromper (ADR 0012), comparando todo menos ``ingested_at``.
 """
 
+import os
+import subprocess
+import sys
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -53,6 +56,19 @@ def _setup(root: Path) -> PipelineConfig:
         sources={t: f"{t}.csv" for t in CSV_FILES},
         early_arriving_grace_days=120,
     )
+
+
+def _config_file(root: Path) -> Path:
+    """Fuentes de ``CSV_FILES`` en ``root/raw`` y el YAML que las apunta."""
+    config = _setup(root)
+    config_file = root / "pipeline.yaml"
+    sources_yaml = "".join(f"  {t}: {f}\n" for t, f in config.sources.items())
+    config_file.write_text(
+        f"storage:\n  root: {root.as_posix()}\nsources:\n{sources_yaml}"
+        f"silver:\n  early_arriving_grace_days: {config.early_arriving_grace_days}\n",
+        encoding="utf-8",
+    )
+    return config_file
 
 
 def _bronze_state(bronze: Path) -> dict[str, pl.DataFrame]:
@@ -111,21 +127,29 @@ def test_command_line_replays_the_whole_source_range(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.delenv("PIPELINE_STORAGE_ROOT", raising=False)
-    config = _setup(tmp_path)
-    config_file = tmp_path / "pipeline.yaml"
-    sources_yaml = "".join(f"  {t}: {f}\n" for t, f in config.sources.items())
-    config_file.write_text(
-        f"storage:\n  root: {tmp_path.as_posix()}\nsources:\n{sources_yaml}"
-        f"silver:\n  early_arriving_grace_days: {config.early_arriving_grace_days}\n",
-        encoding="utf-8",
-    )
+    config_file = _config_file(tmp_path)
 
     assert main(["--config", str(config_file)]) == 0
 
     output = capsys.readouterr().out
-    assert "3 días (2017-03-15 → 2017-03-17)" in output
+    assert "3 días (2017-03-15 a 2017-03-17)" in output
     assert "orders=4 order_items=3 order_payments=2 order_reviews=1" in output
     assert set(_bronze_state(tmp_path / "bronze")) == {*EVENT_TABLES, *REFERENCE_TABLES}
+
+
+def test_command_line_output_survives_a_legacy_console_encoding(tmp_path: Path) -> None:
+    # En Windows, con la salida hacia un pipe o un archivo, Python escribe en
+    # cp1252: un carácter que no existe ahí hacía fallar el replay con código 1
+    # después de escribir los datos (ensayo de la Fase 7).
+    config_file = _config_file(tmp_path)
+    env = {k: v for k, v in os.environ.items() if k != "PIPELINE_STORAGE_ROOT"}
+    env |= {"PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
+    command = [sys.executable, "-m", "medallion.bronze.replay", "--config", str(config_file)]
+
+    result = subprocess.run(command, env=env, capture_output=True, check=False)
+
+    assert result.returncode == 0, result.stderr.decode("cp1252", errors="replace")
+    assert "3 días" in result.stdout.decode("cp1252")
 
 
 def test_replay_writes_the_expected_bronze_layout(tmp_path: Path) -> None:
