@@ -490,15 +490,19 @@ el PR #16):
      (líneas 60-62 y 66-67): los ejecuta Airflow y los prueba el job
      `airflow`, no la suite local.
 
-**Para cerrar la Fase 6, en orden:**
+**Cerrada (2026-12-14):** los 5 puntos se cumplieron, revisados en
+conjunto. Las fuentes inválidas terminan en `SourceError` y código 3
+(ADR 0044), el hecho vacío en Gold tiene su test con nombre propio, la
+matriz de `docs/testing.md` está verificada por `tests/docs/` y la cobertura
+de cierre es del 93 %, con las zonas sin cubrir aceptadas arriba. La CI quedó
+en verde (jobs `quality` y `airflow`) y el trabajo entró a `main` en los
+PRs #16 y #17. El único hallazgo de la medición de cobertura (el
+comparador de Gold, cuyas ramas que reportan diferencias nunca se habían
+ejecutado) se resolvió con un test antes de cerrar.
 
-1. El usuario revisa la CI de `feat/fase-6-cierre` en GitHub (jobs
-   `quality` y `airflow`).
-2. Revisión conjunta; marca **Cerrada** aquí y "Completado" en el README.
-3. El usuario abre y mergea el PR.
-4. Apuntes de la fase en `ecommerce-medallion-pipeline-apuntes/`. En la
-   laptop del trabajo solo están los de las fases 0 a 3; los de 4 y 5 deberían
-   estar en la PC de casa.
+Queda fuera del repo: los apuntes de la fase en
+`ecommerce-medallion-pipeline-apuntes/`. En la laptop del trabajo solo
+están los de las fases 0 a 3; los de 4 y 5 deberían estar en la PC de casa.
 
 **Notas para después:**
 

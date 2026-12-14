@@ -142,8 +142,8 @@ ecommerce-medallion-pipeline/
 | 3. Validación y capa Silver                    | ✅ Completado  |
 | 4. Capa Gold: modelado dimensional (dbt)       | ✅ Completado  |
 | 5. Orquestación con Airflow                    | ✅ Completado  |
-| 6. Testing automatizado                        | 🔜 Siguiente   |
-| 7. Contenerización y reproducibilidad          | ⏳ Pendiente   |
+| 6. Testing automatizado                        | ✅ Completado  |
+| 7. Contenerización y reproducibilidad          | 🔜 Siguiente   |
 | 8. Documentación y narrativa de portafolio     | ⏳ Pendiente   |
 
 ## Cómo ejecutarlo
@@ -257,6 +257,8 @@ uv run pre-commit install     # una vez por clon: corre ruff y mypy antes de cad
 ```
 
 Los mismos checks corren en CI (`.github/workflows/ci.yml`) en cada push y en cada PR contra `main`, con la cobertura reportada (sin umbral mínimo).
+
+La suite tiene 345 tests (más 4 que corren el DAG en Airflow real y se omiten sin la imagen) con un 93 % de cobertura de líneas y ramas; lo que queda sin cubrir está inventariado, con su motivo, en el cierre de la Fase 6 de [`plan-fases.md`](docs/decisions/plan-fases.md).
 
 Qué caso borde (batch vacío, duplicados, columnas faltantes, tipos inválidos, fail-fast) prueba cada test, capa por capa: [`docs/testing.md`](docs/testing.md).
 
