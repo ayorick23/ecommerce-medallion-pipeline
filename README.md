@@ -144,8 +144,8 @@ ecommerce-medallion-pipeline/
 | 4. Capa Gold: modelado dimensional (dbt)       | ✅ Completado  |
 | 5. Orquestación con Airflow                    | ✅ Completado  |
 | 6. Testing automatizado                        | ✅ Completado  |
-| 7. Contenerización y reproducibilidad          | 🔜 Siguiente   |
-| 8. Documentación y narrativa de portafolio     | ⏳ Pendiente   |
+| 7. Contenerización y reproducibilidad          | ✅ Completado  |
+| 8. Documentación y narrativa de portafolio     | 🔜 Siguiente   |
 
 ## Cómo ejecutarlo
 

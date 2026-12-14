@@ -618,6 +618,48 @@ Tropiezos:
 5. **Cierre:** CI en verde, ADR, `plan-fases.md`, README y CLAUDE.md
    actualizados.
 
+**Ensayo final (2026-12-14):** clon limpio de `feat/fase-7-reproducibilidad`
+(`37675e2`) en una carpeta nueva, siguiendo solo el README. La caché de uv y
+los Python de uv apuntaban a carpetas vacías (`UV_CACHE_DIR`,
+`UV_PYTHON_INSTALL_DIR`), y la imagen se construyó sin caché de build. Los 9
+CSV se copiaron en `data/raw/` (el comando de Kaggle no se probó) y se
+verificaron con el bloque de checksums del README.
+
+| Paso | Resultado | Tiempo |
+| --- | --- | --- |
+| `git clone` | Bien | 2 s |
+| `uv sync --all-groups` | Bien; baja CPython 3.12.13 | 123 s |
+| Checksums del README | Los 9 CSV en `OK` | — |
+| `docker compose build` | Bien, imagen de 3.81 GB; el chequeo del uv fijado pasa | 112 s |
+| `docker compose up -d` | `airflow-init` termina con 0; Postgres healthy a los 19 s, webserver a los 49 s y scheduler a los 50 s; el DAG carga sin errores | 18 s |
+| `airflow dags backfill` 2016-09-04 a 2017-01-31 | 150 de 150 corridas en `success`; 450 tasks, 0 fallidas | 5273 s (~35 s por día) |
+| `gold-build --dia 2017-01-31 --full-refresh` | Bien, anunciado como "full refresh" | 65 s |
+| `compare_warehouses` (Gold de Airflow vs full refresh) | `[]`: 11 tablas y 42 660 filas iguales | — |
+
+Una sola tarea pidió un reintento: `silver` del 2016-12-14 falló con
+`OSError: Cannot allocate memory` al leer Bronze con Polars. Salió con
+código 1, Airflow la reintentó a los 5 min como pide la ADR 0041 y pasó.
+Docker tenía 16 GB y 16 CPU. Fue presión de memoria transitoria, no un
+fallo determinista.
+
+**Cerrada (2026-12-14):** los 5 puntos se cumplieron. El ensayo final
+siguió solo el README, de un clon limpio a un Gold de Airflow idéntico al
+full refresh. Se arreglaron los dos bugs del primer ensayo (cp1252 en
+`bronze-replay`, con su test, y el uv fijado, con su verificación en el
+propio `Dockerfile`). Los tres servicios largos tienen healthcheck y
+llegaron a `healthy`. El README documenta las variables de entorno, los
+checksums, cómo empezar de cero y qué pasa al pausar el DAG. La decisión
+quedó en la ADR 0045 y `CLAUDE.md` pide repetir el ensayo al tocar el
+compose, el `Dockerfile` o el README.
+
+**Notas para después:**
+
+- El comando de Kaggle del README no se probó: en la laptop del trabajo no
+  hay credenciales. Vale probarlo en la PC de casa.
+- El `OSError` de memoria de Silver no se repitió en las 149 corridas
+  restantes. Si vuelve a aparecer, hay que medir el pico de memoria de
+  `read_bronze` (lee todas las particiones hasta el día D).
+
 ---
 
 ### Fase 8 — Documentación y narrativa de portafolio
