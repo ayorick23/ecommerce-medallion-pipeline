@@ -727,3 +727,4 @@ Cada decisión de diseño no trivial vive como archivo independiente en
 | [0042](0042-airflow-sin-sensores-alertas-por-correo.md) | Sin sensores; alertas por correo activadas por despliegue | Aceptada |
 | [0043](0043-bronze-particion-vacia-silver-exige-dia.md) | Bronze escribe la partición de cada día aunque esté vacía, y Silver(D) la exige | Aceptada |
 | [0044](0044-bronze-valida-fuentes-al-cargarlas.md) | Bronze valida sus fuentes al cargarlas: una fuente inválida es un fallo determinista | Aceptada |
+| [0045](0045-reproducibilidad-ensayo-desde-cero-checksums.md) | Reproducibilidad: el repo se valida con un ensayo desde cero y el dataset se verifica por checksums | Aceptada |
