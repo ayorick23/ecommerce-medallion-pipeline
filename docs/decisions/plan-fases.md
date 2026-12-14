@@ -569,6 +569,54 @@ Tropiezos:
 5. **Menor:** el primer `gold-build`, sin un Gold anterior, imprime
    "publicado (incremental)".
 
+**Diseño cerrado (2026-12-14):**
+
+- **Validación desde cero = rango corto + equivalencia.** Un clon limpio,
+  con la caché de uv vacía (`UV_CACHE_DIR` apuntando a una carpeta nueva),
+  sigue el README. Airflow corre `airflow dags backfill` de 2016-09-04 a
+  2017-01-31 (~150 días, ~1 h). El backfill tiene rango explícito, así que
+  no hay que pausar a mano. Al final, el Gold que dejó Airflow tiene que ser
+  igual (`compare_warehouses`) al de un `gold-build --full-refresh` del
+  mismo día sobre el mismo Silver. El replay completo de 774 días ya se hizo
+  en la Fase 5 y no se repite.
+- **Compose sin `name:` fijo.** El choque del tropiezo 1 solo aparece con
+  dos copias en la misma máquina. El README explica cómo arrancar Airflow de
+  cero (`docker compose down -v`).
+- **Arreglos:**
+  - El resumen de `bronze-replay` sin caracteres fuera de cp1252, con un
+    test que corre el CLI en un subproceso con `PYTHONIOENCODING=cp1252`.
+  - El `Dockerfile` usa `/usr/local/bin/uv` con la ruta completa y falla si
+    la versión no es la fijada.
+  - Healthcheck del scheduler (`/health` en el puerto 8974, Airflow 2.10).
+  - El primer `gold-build` sin Gold anterior se anuncia como full refresh.
+- **Variables de entorno en una tabla del README:** variable, quién la lee,
+  si es obligatoria y para qué. `.env.example` queda como plantilla. Las
+  internas (`MEDALLION_SILVER_URI`, `MEDALLION_GOLD_DB`, `PIPELINE_HOME`)
+  quedan documentadas en el código.
+- **Dataset verificable:** el README lista el SHA-256 de cada uno de los 9
+  CSV, con un comando de una línea para comprobarlos y el comando opcional
+  de la CLI de Kaggle para bajarlos. No hay código nuevo en el pipeline.
+- **Operación:** el README explica que pausar el DAG deja la corrida en
+  curso a medias hasta despausar.
+
+**Criterio de "hecho":**
+
+1. **Ensayo final desde cero:** clon limpio con la caché de uv vacía,
+   siguiendo solo el README. Build, `up -d` con los cuatro servicios en
+   orden (`airflow-init` termina con 0; Postgres, webserver y scheduler
+   healthy), backfill de 2016-09-04 a 2017-01-31 con todas las corridas en
+   `success`, y Gold de Airflow == full refresh del mismo día. La bitácora,
+   con sus tiempos, queda registrada aquí.
+2. **Bugs del ensayo:** `bronze-replay` termina con 0 con la salida
+   redirigida en cp1252 (con su test), y el build usa el uv fijado (lo
+   verifica el propio `Dockerfile`).
+3. **Healthchecks:** los servicios largos (Postgres, webserver y scheduler)
+   tienen el suyo, y el ensayo los ve en `healthy`.
+4. **Documentación:** el README tiene la tabla de variables de entorno, los
+   checksums del dataset, cómo empezar de cero y qué pasa al pausar el DAG.
+5. **Cierre:** CI en verde, ADR, `plan-fases.md`, README y CLAUDE.md
+   actualizados.
+
 ---
 
 ### Fase 8 — Documentación y narrativa de portafolio
