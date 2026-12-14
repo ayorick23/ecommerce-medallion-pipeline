@@ -375,6 +375,118 @@ inválidos, disparo de fail-fast.
 **Aprendizaje:** testing de pipelines de datos con fixtures pequeños
 (DataFrames Polars sintéticos), no "que corra sin error".
 
+**Punto de partida (auditoría del 2026-12-11):** las fases 2 a 5 ya
+dejaron unos 216 tests, y casi todos los casos borde del entregable tienen
+el suyo. Cruzando caso por capa aparecieron dos huecos. El primero es
+real: si un CSV fuente no existe o le falta una columna que Bronze usa,
+Polars lanza `FileNotFoundError` o `ColumnNotFoundError`. Ninguna de las
+dos está en `DETERMINISTIC_ERRORS`, así que la task sale con código 1 y
+Airflow la reintenta como si fuera transitoria: dos reintentos y diez
+minutos de retraso en la alerta, para un error de datos (ADR 0041). Lo
+mismo pasa con un CSV sin encabezado o con una columna que choca con las
+de linaje. El segundo hueco es de forma: el hecho vacío en Gold (el bug de la marca de
+agua de la Fase 4) solo está cubierto de manera implícita por el fixture,
+sin un test con nombre propio.
+
+**Diseño cerrado (2026-12-11):**
+
+- **Fuentes de Bronze validadas al cargarlas:** `load_sources` comprueba
+  cada CSV antes de rutear nada:
+  - que exista y se pueda leer como CSV con encabezado;
+  - que traiga las columnas que Bronze usa (por tabla, en `tables.py`):
+    `order_id` y las anclas en `orders`, `order_id` en las hijas y
+    `review_creation_date` en `order_reviews`;
+  - que ninguna columna se llame como una de linaje.
+
+  Si algo falla, lanza un error nuevo de Bronze que entra en
+  `DETERMINISTIC_ERRORS`, y la task sale con código 3. Las **columnas
+  extra se aceptan** y llegan a Bronze sin tocar: Bronze es schema-on-read
+  (ADR 0011). Las columnas del contrato que Bronze no usa las valida Silver,
+  que ya falla si falta alguna (ADR 0044).
+- **Matriz de casos borde en `docs/testing.md`:** casos (batch vacío,
+  duplicados, columnas faltantes, tipos inválidos, disparo de fail-fast)
+  por capa (Bronze, Silver, Gold y orquestación). Cada celda enlaza al test
+  que lo prueba, o explica por qué el caso no aplica en esa capa.
+- **Tests explícitos para los huecos:** fuente inexistente, ilegible,
+  sin una columna requerida y con una columna de linaje, cada una con
+  código 3 de punta a punta; columnas extra que llegan intactas; un hecho
+  vacío en Gold que no bloquea las cargas incrementales siguientes.
+- **Cobertura con `pytest-cov`, sin umbral:** la CI la reporta (líneas sin
+  cubrir incluidas) para encontrar código sin probar. No hay mínimo: un
+  umbral invita a escribir tests de relleno, que es lo contrario del
+  aprendizaje de esta fase.
+
+**Criterio de "hecho":** propiedades probadas, no asumidas:
+
+1. **Fuentes inválidas:** archivo inexistente, CSV ilegible o sin
+   encabezado, columna requerida faltante y columna de linaje terminan en el
+   error nuevo de Bronze y en código 3 de `medallion.orchestration`. Cada caso
+   tiene su test, y un CSV con columnas extra se ingiere con esas columnas
+   intactas.
+2. **Hecho vacío en Gold:** un test con nombre propio muestra que una carga
+   incremental sobre un hecho sin filas no bloquea las siguientes y da lo
+   mismo que el full refresh.
+3. **Matriz:** `docs/testing.md` cubre los cinco casos por capa, y un test
+   verifica que cada test que la matriz cita existe en la suite, para que la
+   tabla no se desactualice en silencio.
+4. **Cobertura:** la CI reporta la cobertura de `src/` y `dags/`; la cifra
+   de cierre y las zonas sin cubrir que se aceptan, con su motivo, quedan
+   registradas aquí.
+5. **Cierre:** CI en verde, ADR, `plan-fases.md`, README (estado y
+   sección de tests) y CLAUDE.md actualizados.
+
+**Avance al 2026-12-11** (rama `feat/fase-6-testing`, con push, sin PR):
+
+- Hechos: criterio 1 (ADR 0044, `SourceError`, código 3 probado de punta a
+  punta con los CSV reales), criterio 2 (test del hecho vacío, visto en rojo
+  con la macro `marca_de_agua` rota) y criterio 3 (`docs/testing.md` y
+  `tests/docs/`, visto en rojo con una cita rota). README y CLAUDE.md ya
+  tienen la cobertura y la matriz; el estado de la fase sigue en "Siguiente"
+  hasta la revisión conjunta.
+- Suite completa: 337 tests en verde y 4 omitidos (los de Airflow).
+- Cobertura medida (criterio 4): **92 %** con ramas (994 sentencias, 194
+  ramas; 23 de 32 archivos al 100 %). Las zonas sin cubrir, en tres grupos:
+  1. **Aceptables** (falta registrarlas como tales): `dags/medallion_diario.py`
+     al 0 % (importa Airflow; lo cubren `check_dag.py` y el job `airflow`),
+     los `if __name__ == "__main__"`, la salida por pantalla de `gold-build`,
+     `gold-dbt` y `feriados`, y guardas contra errores de programación
+     (`bronze/ingest.py:110`, `gold/build.py:64`, `silver/build.py:122`).
+  2. **Cubiertas solo en Airflow:** `run_bronze` y `run_silver` de
+     `orchestration.py` con éxito (lo prueba el job `airflow`).
+  3. **Hallazgo real:** las ramas de `gold/compare.py` que *reportan*
+     diferencias (esquemas o filas distintos) nunca se ejecutaron. Todas las
+     pruebas de equivalencia incremental == full refresh dependen de ese
+     comparador, y nada muestra que detecte una diferencia.
+
+**Para cerrar la Fase 6, en orden:**
+
+1. Decidir con el usuario la propuesta pendiente: un test unitario de
+   `compare_warehouses` (dos `.duckdb` chicos, uno con una fila distinta y
+   otro con una columna distinta: reporta ambas) y los grupos 1 y 2 como
+   zonas aceptadas.
+2. Registrar aquí la cifra de cierre y las zonas aceptadas con su motivo.
+3. El usuario revisa la CI de la rama en GitHub (jobs `quality` y `airflow`).
+4. Revisión conjunta; marca **Cerrada** aquí y "Completado" en el README.
+5. El usuario abre y mergea el PR.
+6. Apuntes de la fase en `ecommerce-medallion-pipeline-apuntes/`. En la
+   laptop del trabajo solo están los de las fases 0 a 3; los de 4 y 5 deberían
+   estar en la PC de casa.
+
+**Notas para después:**
+
+- Un CSV con dos columnas del mismo nombre no falla: Polars renombra la
+  segunda a `<col>_duplicated_0` y Bronze la guarda así. No se trató en la
+  ADR 0044; Silver solo toma las columnas de su contrato.
+- En la laptop del trabajo, el primer recorrido del fixture de Gold tardó
+  24 min y la suite completa 12 min, frente a ~7 min en la PC de casa.
+  Sospecha: el antivirus corporativo revisa los archivos que dbt escribe.
+  Vale como hallazgo de la Fase 7.
+- Fase 7 propuesta en la laptop del trabajo, que hace de "máquina limpia":
+  clonar en una carpeta nueva y seguir el README al pie de la letra,
+  anotando cada tropiezo; confirmar que se puede usar Docker Desktop. La
+  Fase 8 en la PC de casa, donde están los datos del replay para las
+  capturas.
+
 ---
 
 ### Fase 7 — Contenerización y reproducibilidad end-to-end
@@ -493,3 +605,4 @@ Cada decisión de diseño no trivial vive como archivo independiente en
 | [0041](0041-airflow-venv-aislado-contrato-codigos-salida.md) | Pipeline en un venv aparte de Airflow, con un contrato por código de salida | Aceptada |
 | [0042](0042-airflow-sin-sensores-alertas-por-correo.md) | Sin sensores; alertas por correo activadas por despliegue | Aceptada |
 | [0043](0043-bronze-particion-vacia-silver-exige-dia.md) | Bronze escribe la partición de cada día aunque esté vacía, y Silver(D) la exige | Aceptada |
+| [0044](0044-bronze-valida-fuentes-al-cargarlas.md) | Bronze valida sus fuentes al cargarlas: una fuente inválida es un fallo determinista | Aceptada |

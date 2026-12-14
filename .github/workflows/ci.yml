@@ -39,8 +39,10 @@ jobs:
       - name: Paquetes de dbt (dbt deps)
         run: uv run gold-dbt deps
 
-      - name: Tests (pytest)
-        run: uv run pytest
+      # Cobertura sin umbral (Fase 6): el reporte, con las líneas sin cubrir, sirve
+      # para encontrar código sin probar; un mínimo invitaría a tests de relleno.
+      - name: Tests (pytest, con cobertura)
+        run: uv run pytest --cov --cov-report=term-missing:skip-covered
 
   # El DAG en Airflow real: Airflow no está en el venv de uv (ADR 0041). pytest
   # (tests/airflow/) maneja contenedores de la imagen del compose y verifica el

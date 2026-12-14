@@ -9,7 +9,7 @@ falla, las anteriores de ese día ya quedaron escritas. Reprocesar el día es
 idempotente (ADR 0012) y lo deja completo.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Literal
@@ -17,7 +17,7 @@ from typing import Literal
 import polars as pl
 
 from medallion.bronze.hashing import batch_hash
-from medallion.bronze.lineage import add_lineage
+from medallion.bronze.lineage import LINEAGE_COLUMNS, add_lineage
 from medallion.bronze.routing import order_children_for_day, orders_for_day, reviews_for_day
 from medallion.bronze.storage import (
     read_source,
@@ -25,7 +25,12 @@ from medallion.bronze.storage import (
     write_partition,
     write_snapshot,
 )
-from medallion.bronze.tables import EVENT_TABLES, ORDER_CHILD_TABLES, REFERENCE_TABLES
+from medallion.bronze.tables import (
+    EVENT_TABLES,
+    ORDER_CHILD_TABLES,
+    REFERENCE_TABLES,
+    REQUIRED_SOURCE_COLUMNS,
+)
 from medallion.common.config import PipelineConfig
 
 Action = Literal["written", "empty", "unchanged"]
@@ -45,11 +50,54 @@ class TableResult:
     rows: int
 
 
+class SourceError(ValueError):
+    """Una o más fuentes de Bronze no se pueden ingerir (ADR 0044).
+
+    Es un fallo determinista: volver a leer el mismo archivo da el mismo error.
+    """
+
+
+def source_problems(table: str, columns: Sequence[str]) -> list[str]:
+    """Problemas de las columnas de una fuente: requeridas faltantes y nombres de linaje."""
+    problems = []
+    missing = [c for c in REQUIRED_SOURCE_COLUMNS[table] if c not in columns]
+    if missing:
+        problems.append(f"{table}: faltan columnas que Bronze usa para rutear: {missing}")
+    lineage = [c for c in columns if c in LINEAGE_COLUMNS]
+    if lineage:
+        problems.append(f"{table}: columnas con nombre reservado para el linaje: {lineage}")
+    return problems
+
+
 def load_sources(config: PipelineConfig) -> dict[str, pl.DataFrame]:
-    """Lee los CSV fuente de todas las tablas de Bronze, como texto."""
-    return {
-        table: read_source(config.source_uri(table)) for table in (*EVENT_TABLES, *REFERENCE_TABLES)
-    }
+    """Lee los CSV fuente de todas las tablas de Bronze, como texto, y los valida.
+
+    Reúne los problemas de todas las tablas en un solo ``SourceError``, para
+    corregirlos de una vez (ADR 0044). Las columnas extra se aceptan.
+    """
+    sources: dict[str, pl.DataFrame] = {}
+    problems: list[str] = []
+    for table in (*EVENT_TABLES, *REFERENCE_TABLES):
+        uri = config.source_uri(table)
+        try:
+            df = read_source(uri)
+        except FileNotFoundError:
+            problems.append(f"{table}: no existe {uri}")
+            continue
+        except pl.exceptions.NoDataError:
+            problems.append(f"{table}: {uri} está vacío (no tiene encabezado)")
+            continue
+        except pl.exceptions.ComputeError as error:
+            # Filas con más campos que el encabezado, comillas sin cerrar, bytes
+            # que no son UTF-8: el archivo está mal, y leerlo otra vez no lo arregla.
+            first_line = str(error).splitlines()[0]
+            problems.append(f"{table}: {uri} no se puede leer como CSV ({first_line})")
+            continue
+        problems += source_problems(table, df.columns)
+        sources[table] = df
+    if problems:
+        raise SourceError("Fuentes de Bronze inválidas:\n- " + "\n- ".join(problems))
+    return sources
 
 
 def _event_batch(table: str, sources: Mapping[str, pl.DataFrame], dia: date) -> pl.DataFrame:

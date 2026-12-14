@@ -20,7 +20,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, date, datetime
 from typing import Any, Final
 
-from medallion.bronze.ingest import ingest_day, load_sources
+from medallion.bronze.ingest import SourceError, ingest_day, load_sources
 from medallion.bronze.routing import RoutingError
 from medallion.common.config import ConfigError, PipelineConfig, load_config
 from medallion.common.storage import StorageError
@@ -35,6 +35,7 @@ EXIT_DETERMINISTIC: Final = 3
 # tipo hay que agregarla aquí, o se reintentará como si fuera transitoria.
 DETERMINISTIC_ERRORS: Final = (
     ConfigError,
+    SourceError,
     RoutingError,
     StorageError,
     SilverValidationError,

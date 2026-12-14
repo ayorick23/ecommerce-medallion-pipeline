@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from medallion import orchestration
+from medallion.bronze.ingest import SourceError
 from medallion.bronze.routing import RoutingError
 from medallion.common.config import STORAGE_ROOT_ENV, ConfigError, PipelineConfig
 from medallion.common.storage import StorageError
@@ -92,6 +93,7 @@ def test_success_exits_zero(monkeypatch: pytest.MonkeyPatch) -> None:
     "error",
     [
         ConfigError("config"),
+        SourceError("fuente"),
         RoutingError("ruteo"),
         StorageError("almacenamiento"),
         SilverValidationError([Failure("orders", "pk_duplicada", ("order_id",), 2)]),
@@ -112,6 +114,7 @@ def test_every_deterministic_error_is_covered() -> None:
     # Si se agrega una excepción conocida, el test parametrizado de arriba tiene que cubrirla.
     assert set(orchestration.DETERMINISTIC_ERRORS) == {
         ConfigError,
+        SourceError,
         RoutingError,
         StorageError,
         SilverValidationError,
@@ -145,6 +148,6 @@ def test_module_exit_codes_as_seen_by_airflow(tmp_path: Path) -> None:
     # Lo que ve la task de Airflow: el código del proceso, no la excepción.
     missing_config = ["--config", str(tmp_path / "no.yaml")]
     assert _run_module("silver", D.isoformat(), *missing_config, storage_root=tmp_path) == 3
-    # Raíz sin data/raw: el CSV fuente no existe y la excepción de Polars escapa.
+    # Raíz sin data/raw: los CSV fuente no existen, un fallo de datos (ADR 0044).
     repo_config = ["--config", str(REPO_CONFIG)]
-    assert _run_module("bronze", D.isoformat(), *repo_config, storage_root=tmp_path) == 1
+    assert _run_module("bronze", D.isoformat(), *repo_config, storage_root=tmp_path) == 3

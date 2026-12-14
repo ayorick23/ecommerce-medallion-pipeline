@@ -39,6 +39,7 @@ dev = [
     "mypy>=2.3.1",
     "pre-commit>=4.6.2",
     "pytest>=9.1.1",
+    "pytest-cov>=7.1.0",
     "ruff>=0.16.3",
     "shandy-sqlfmt>=0.32.0",
     "types-pyyaml>=6.0.12.20260906",
@@ -56,6 +57,14 @@ pythonpath = ["dags"]
 # Pandera 0.32 usa internamente un `pl.concat` que Polars 1.42 marcó como
 # obsoleto; el aviso no depende de nuestro código. Revisar al actualizar Pandera.
 filterwarnings = ["ignore:the default behavior of `how='horizontal'`:DeprecationWarning:pandera"]
+
+# Cobertura (Fase 6): `uv run pytest --cov`. Sin umbral mínimo: el reporte sirve
+# para encontrar código sin probar, no es una meta. dags/ incluye el archivo del
+# DAG, que importa Airflow: lo cubre el job `airflow` de la CI, no este reporte.
+[tool.coverage.run]
+source_pkgs = ["medallion"]
+source = ["dags"]
+branch = true
 
 [tool.ruff]
 line-length = 100

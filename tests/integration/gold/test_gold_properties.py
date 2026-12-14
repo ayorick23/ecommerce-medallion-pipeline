@@ -45,6 +45,33 @@ def test_incremental_equals_full_refresh_every_day(walk: Walk) -> None:
         assert diferencias == [], f"Gold({dia}): {diferencias}"
 
 
+def test_an_empty_fact_does_not_block_later_incremental_loads(walk: Walk) -> None:
+    # Caso borde "batch vacío" en Gold (Fase 6). La primera review (rg3) espera
+    # a su pedido (ADR 0020), así que los hechos de reviews arrancan vacíos.
+    # Con max(_visible_desde) nulo, la marca de agua bloqueaba toda carga
+    # siguiente; la macro marca_de_agua lo evita (ADR 0029).
+    def rows(dia: date, table: str) -> int:
+        ((count,),) = _query(walk.incremental[dia], f"select count(*) from {table}")
+        return int(count)
+
+    for table in ("fct_reviews", "puente_review_pedido"):
+        assert rows(FIRST_DAY, table) == 0, f"{table} no arranca vacío: el test no prueba nada"
+        primer_dia_con_filas = next((d for d in DAYS if rows(d, table) > 0), None)
+        assert primer_dia_con_filas is not None, (
+            f"{table} nunca carga filas: la marca de agua lo bloquea"
+        )
+        # Cargó de forma incremental (no hubo full refresh después del primer día)
+        # y dio lo mismo que el full refresh de ese día.
+        info = read_gold_build(walk.incremental[primer_dia_con_filas])
+        assert info is not None and info["full_refresh"] is False
+        assert (
+            compare_warehouses(
+                walk.incremental[primer_dia_con_filas], walk.full_refresh[primer_dia_con_filas]
+            )
+            == []
+        ), f"{table}: la primera carga sobre el hecho vacío difiere del full refresh"
+
+
 def test_cliente_sk_is_stable_across_days(walk: Walk) -> None:
     # Una versión, una vez publicada, conserva su clave y su inicio (ADR 0030).
     sql = "select cliente_sk, customer_unique_id, valid_from from dim_cliente"
