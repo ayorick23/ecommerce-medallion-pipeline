@@ -529,6 +529,46 @@ completo desde cero; variables de entorno documentadas; healthchecks.
 **Aprendizaje:** reproducibilidad real — que otra persona pueda clonar el
 repo y levantarlo sin ayuda tuya.
 
+**Ensayo desde cero (2026-12-14):** en la laptop del trabajo se clonó `main`
+(`ecdcd19`) en una carpeta nueva y se siguió el README al pie de la letra,
+con los 9 CSV de Olist copiados en `data/raw/` en lugar de bajarlos de
+Kaggle. La caché de uv estaba caliente, así que `uv sync` no mide una
+máquina virgen. No había ninguna imagen `medallion-airflow`, así que el
+build fue real.
+
+| Paso | Resultado | Tiempo |
+| --- | --- | --- |
+| `git clone` + `uv sync --all-groups` | Bien | 2 s + 15 s |
+| `bronze-replay --desde 2016-09-04 --hasta 2016-10-10` | Escribe Bronze, pero sale con código 1 (tropiezo 2) | 49 s |
+| `silver-build --dia 2016-10-10` | Bien | 10 s |
+| `gold-dbt deps` + `gold-build --dia 2016-10-10` | Bien, 130 nodos de dbt en PASS | 25 s + 34 s |
+| `docker compose build` | Bien, imagen de 3.8 GB | 130 s |
+| `docker compose up -d` | `airflow-init` termina con 0; Postgres y webserver healthy | 18 s |
+| DAG `medallion_diario`, con `data/` vacío | Carga sin errores y arranca pausado; despausado, 10 corridas en `success` sin reintentos | 18–32 s por día |
+
+Tropiezos:
+
+1. **Nombre del proyecto de Compose.** Sale del nombre de la carpeta. Un
+   clon con el nombre por defecto, en una máquina donde ya corrió el stack,
+   reusa el volumen de Postgres anterior (`ecommerce-medallion-pipeline_postgres-db-volume`):
+   Airflow no arranca de cero. En el ensayo se evitó clonando con otro nombre.
+2. **Bug: `bronze-replay` sale con código 1 con la salida redirigida.** El
+   resumen final (`replay.py:96`) imprime una `→`. En Windows, con stdout
+   hacia un pipe o un archivo, Python usa cp1252 y lanza `UnicodeEncodeError`
+   después de escribir los datos. En una consola interactiva no pasa. Es el
+   único `print` de `src/` con un carácter fuera de cp1252.
+3. **Bug: la imagen no usa el uv fijado.** `apache/airflow:2.10.4` trae uv
+   0.4.29 en `/home/airflow/.local/bin`, que va antes en el `PATH` que el
+   `/usr/local/bin/uv` 0.12.3 que copia el `Dockerfile`. El build corre con
+   el uv viejo, que no reconoce `[tool.uv.build-backend]` y avisa que no
+   puede leer `pyproject.toml`. Funcionó, pero la versión fijada no es la
+   que corre.
+4. **Pausar el DAG deja la corrida en curso a medias.** La task siguiente
+   queda en `scheduled` hasta despausar (comportamiento de Airflow 2). No
+   está en la sección de operación del README.
+5. **Menor:** el primer `gold-build`, sin un Gold anterior, imprime
+   "publicado (incremental)".
+
 ---
 
 ### Fase 8 — Documentación y narrativa de portafolio
