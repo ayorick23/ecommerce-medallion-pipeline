@@ -23,7 +23,7 @@ repos:
         pass_filenames: false
 
       - id: sqlfmt
-        name: sqlfmt (SQL de dbt)
+        name: sqlfmt (SQL de dbt y consultas)
         entry: uv run sqlfmt
         language: system
-        files: ^dbt/.*\.sql$
+        files: ^(dbt|docs/consultas)/.*\.sql$

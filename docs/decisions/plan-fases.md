@@ -671,6 +671,67 @@ sobre Gold).
 **Aprendizaje:** comunicar trabajo técnico a un evaluador que tiene 5
 minutos para decidir si le interesa tu perfil.
 
+**Diseño cerrado (2026-12-19):**
+
+- **README con la estructura estándar del portafolio**, la misma de
+  `telco-churn-mlops`: problema, qué hace, qué no hace, arquitectura,
+  stack, estructura, estado, cómo ejecutarlo, roadmap, créditos, caso de
+  estudio y licencia. Sin el aviso de "en desarrollo". La arquitectura pasa
+  a un diagrama Mermaid y se agrega un bloque "En cifras".
+- **"Cómo ejecutarlo" se reduce a un inicio rápido** (clonar, instalar,
+  datos, Airflow) con un enlace a `docs/operacion.md`, que recibe todo lo
+  demás tal cual: replay, Silver, Gold, tests, Airflow, variables de
+  entorno y cómo empezar de cero.
+- **Consultas de negocio sobre Gold** en `docs/consultas/`, una por
+  archivo `.sql` en SQL plano de DuckDB, ejecutable sobre
+  `warehouse.duckdb` sin dbt. `docs/consultas/README.md` muestra cada
+  pregunta, su SQL, el resultado en texto sobre el Gold del replay completo
+  (2018-10-17) y su captura. Un test las corre sobre el Gold del fixture,
+  para que un cambio en los marts no las rompa en silencio.
+- **Caso de estudio** en `docs/CASE_STUDY.md`, con la estructura del de
+  `telco-churn-mlops` ("De un vistazo", contexto, enfoque, una sección por
+  capa, retos técnicos, resultados), más una sección sobre cómo se trabajó
+  con Claude Code (ADR 0038: CLAUDE.md, reglas, skills y hooks; mentoría y
+  decisiones en ADRs). Imágenes en `docs/assets/case-study/`, adonde se
+  mueve también la captura de la vista Grid.
+- **Enlaces verificados:** un test en `tests/docs/` comprueba que los
+  enlaces relativos de `README.md` y `docs/` apuntan a archivos que
+  existen, porque mover secciones y capturas es justo lo que los rompe.
+- Todo en español.
+
+**Criterio de "hecho":**
+
+1. **README:** sigue la estructura estándar, sin el aviso de "en
+   desarrollo", con el diagrama Mermaid, "En cifras", el inicio rápido con
+   enlace a `docs/operacion.md` y la sección "Caso de estudio"; la Fase 8
+   figura como completada.
+2. **Operación:** `docs/operacion.md` tiene todo lo que salió del README, y
+   el test de enlaces pasa (visto en rojo con un enlace roto).
+3. **Consultas:** cada `.sql` de `docs/consultas/` tiene su resultado en
+   texto y su captura, y el test que las corre sobre el fixture pasa.
+4. **Caso de estudio:** completo, con la sección de Claude Code y las
+   capturas (vista Grid de Airflow, CI y consultas).
+5. **Cierre:** CI en verde, `plan-fases.md` y CLAUDE.md actualizados, y
+   revisión conjunta.
+
+**Avance al 2026-12-19** (rama `docs/fase-8-documentacion`):
+
+- Hechos sin las capturas: README reestructurado (criterio 1),
+  `docs/operacion.md` con el test de enlaces (`tests/docs/test_enlaces.py`,
+  119 enlaces y 28 anclas; visto en rojo con un ancla rota en el README),
+  las cinco consultas con sus resultados (`scripts/consultas_gold.py` sobre
+  `data-airflow/`) y su test, y el caso de estudio. El inicio rápido del
+  README se probó en un clon limpio (sin Docker): de `uv sync` a Gold y las
+  consultas en 72 s.
+- sqlfmt (pre-commit y CI) cubre también `docs/consultas/`.
+- Una confusión durante la fase: `print()` de una relación de DuckDB en
+  Python mostró 0 filas para la consulta 5, que con `fetchall()` devuelve
+  18. Era la vista previa, no la consulta; por eso los resultados salen del
+  script, que usa `fetchall()`.
+- Falta: las capturas (las cinco consultas y un run de la CI), el replay del
+  ensayo con Docker si se considera necesario por el cambio del README, y el
+  cierre.
+
 ---
 
 ## Decisiones abiertas — resueltas en Fase 1
