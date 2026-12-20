@@ -14,6 +14,8 @@ portafolio profesional.
 - `docs/decisions/NNNN-*.md`: las decisiones de arquitectura (ADRs).
 - `docs/schemas.md`: contratos de datos de las tres capas.
 - `docs/testing.md`: estrategia de tests y matriz de casos borde por capa.
+- `docs/operacion.md`: cómo se corre cada capa y Airflow (el README solo
+  tiene el inicio rápido); `docs/CASE_STUDY.md`: la narrativa del proyecto.
 
 ## Comandos
 
@@ -26,7 +28,7 @@ uv run gold-dbt <args>                     # dbt con las rutas del pipeline, par
 uv run pytest                              # suite completa (~7 min: los tests de Gold corren dbt)
 uv run pytest --cov                        # con reporte de cobertura (la CI lo corre así, sin umbral)
 uv run ruff check . && uv run ruff format --check . && uv run mypy src dags tests .claude/hooks
-uv run sqlfmt --check dbt                  # formato del SQL de dbt
+uv run sqlfmt --check dbt docs/consultas   # formato del SQL de dbt y de las consultas
 docker compose build && docker compose up -d   # Airflow con la imagen propia (rehacer tras cambiar src/ o dbt/)
 MEDALLION_AIRFLOW_IMAGE=medallion-airflow:local uv run pytest tests/airflow   # escenarios en Airflow real (~13 min)
 ```
@@ -54,15 +56,18 @@ todo, tests incluidos, en cada push.
   cruza capas; `tests/airflow/` maneja contenedores de la imagen y se salta si
   no está `MEDALLION_AIRFLOW_IMAGE`; `tests/docs/` verifica que la matriz de
   `docs/testing.md` cite tests que existen (un test nuevo de un caso borde va
-  también a la matriz). Las propiedades del criterio de "hecho"
+  también a la matriz) y que los enlaces relativos de la documentación
+  resuelvan. Las consultas de `docs/consultas/` corren sobre el Gold del
+  fixture: si cambian sus resultados, se regeneran con
+  `scripts/consultas_gold.py`. Las propiedades del criterio de "hecho"
   se prueban (p. ej. recorriendo cada día del rango), no se asumen. En
   `tests/integration/conftest.py`, `shared_bronze` es **solo** para tests de
   lectura; los que escriben usan `silver_env`.
 - **Datos:** `data/` queda fuera de git y sin DVC (ADR 0010): todo se
   regenera con un replay. `data/raw/` es la fuente: nunca se modifica, y
   sus CSV se verifican con los checksums del README (ADR 0045).
-- **Reproducibilidad:** un cambio en el compose, el `Dockerfile` o el README
-  pide repetir el ensayo desde cero de la ADR 0045 (clon limpio, backfill
+- **Reproducibilidad:** un cambio en el compose, el `Dockerfile`, el inicio
+  rápido del README o `docs/operacion.md` pide repetir el ensayo desde cero de la ADR 0045 (clon limpio, backfill
   hasta 2017-01-31 y Gold == full refresh).
 
 ## Cómo colaborar
