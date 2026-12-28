@@ -121,6 +121,13 @@ Gold se construye sobre una copia del warehouse y se publica de forma
 atómica solo si pasan los 97 tests de datos y los 11 unit tests de dbt
 (ADR 0028). Si un test falla, Gold queda como estaba.
 
+![Grafo de linaje de dbt: las fuentes de Silver y los seeds pasan por staging e intermediate hasta las dimensiones y los hechos, con los tests singulares al final](assets/case-study/screenshot-dbt-lineage.png)
+
+El linaje completo del proyecto dbt: cada fuente de Silver entra por su
+modelo de staging, los intermedios resuelven el estado de cada pedido y las
+direcciones de cada cliente, y los tests singulares cuelgan de los marts que
+verifican.
+
 ## Orquestación con Airflow
 
 Un DAG, `medallion_diario`, corre `bronze(D) → silver(D) → gold(D)` una vez
@@ -136,7 +143,13 @@ de salida (ADR 0041):
 El replay completo corrió los 774 días en Airflow sin un solo reintento, y
 su Gold final resultó idéntico al construido con full refresh.
 
-![Vista Grid de Airflow después del replay completo: las tasks bronze, silver y gold de cada día en success](assets/case-study/airflow-grid-replay.png)
+![Vista Graph del DAG medallion_diario en el último día del replay (2018-10-17): bronze, silver y gold en success](assets/case-study/screenshot-airflow-graph.png)
+
+![Vista Grid de Airflow después del replay completo: las tasks bronze, silver y gold de cada día en success](assets/case-study/screenshot-airflow-grid.png)
+
+Las últimas 365 corridas del replay (el máximo que muestra la vista Grid),
+todas en verde: la duración se mantiene estable en torno a 33 segundos por
+día aunque la historia acumulada crezca.
 
 ## Testing y CI
 
@@ -152,7 +165,18 @@ La CI de GitHub Actions corre en cada push: lint, formato, type-checking
 estricto, formato del SQL de dbt, la suite con cobertura y los escenarios en
 Airflow real dentro de la imagen (fallos, reintentos, reprocesos y alertas).
 
-## Reproducibilidad
+![Run de la CI en GitHub Actions al mergear la Fase 8: los jobs quality y airflow en verde](assets/case-study/screenshot-github-actions-ci.png)
+
+Un run real de la CI: `quality` (lint, formato, type-checking y la suite de
+pytest) en 6 minutos y `airflow`, que levanta la imagen y corre los
+escenarios en Airflow real, en 16 minutos.
+
+## Contenerización y reproducibilidad
+
+Airflow corre con Docker Compose (LocalExecutor y Postgres como metastore)
+sobre una imagen propia, `medallion-airflow:local`, que instala el pipeline
+en su propio entorno virtual con `uv sync --locked`: las versiones que corren
+en Airflow son exactamente las del lockfile.
 
 Un repo que solo corre en la máquina de su autor no está terminado. La Fase 7
 se cerró con un **ensayo desde cero** (ADR 0045): un clon limpio, con las
@@ -162,6 +186,8 @@ documentación. El backfill de 150 días en Airflow terminó con 150 corridas en
 Los CSV de entrada se verifican con checksums SHA-256, porque un archivo
 distinto con las mismas columnas pasaría la validación y daría otras cifras.
 
+![Docker Desktop con el proyecto medallion-replay: el webserver y el scheduler de Airflow (imagen propia medallion-airflow:local) y Postgres en ejecución](assets/case-study/screenshot-docker-containers.png)
+
 ## Qué responde Gold
 
 Cinco preguntas de negocio, cada una en SQL plano sobre el warehouse, con sus
@@ -169,6 +195,8 @@ resultados sobre el replay completo en [`consultas/`](consultas/README.md).
 La más clara: **el cliente castiga el retraso con fuerza**. Un pedido a
 tiempo recibe una nota promedio de 4.29; con 1 a 3 días de retraso, 3.29; y
 con más de una semana, la mayoría de las reseñas son de una estrella.
+
+![La consulta 3 en DBeaver sobre el Gold del replay completo: nota promedio y porcentaje de reseñas de una estrella según los días de retraso de la entrega](assets/consultas/03_resenas_segun_retraso.png)
 
 | Retraso | Reseñas | Nota promedio | % de una estrella |
 | --- | --- | --- | --- |
