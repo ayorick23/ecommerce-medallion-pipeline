@@ -8,6 +8,8 @@ Los resultados son los del **Gold del replay completo en Airflow, a la fecha 201
 uv run python scripts/consultas_gold.py data/gold/warehouse.duckdb
 ```
 
+Cada consulta trae su captura en DBeaver, conectado en solo lectura al mismo `warehouse.duckdb`.
+
 Un test (`tests/integration/gold/test_consultas.py`) corre todas las consultas sobre el Gold del fixture en cada push: si un mart cambia de nombre o de columnas, la CI falla antes de que esta página quede desactualizada.
 
 | # | Pregunta | Tablas |
@@ -72,6 +74,8 @@ order by t.anio_mes
 
 </details>
 
+![Consulta 1 en DBeaver sobre el Gold del replay completo: el SQL arriba y su resultado abajo](../assets/consultas/01_ventas_por_mes.png)
+
 ## 2. ¿En qué estados de Brasil llegan tarde más pedidos?
 
 El promedio nacional es de 6.8 % de entregas tardías, pero el norte y el nordeste lo duplican: en Maranhão (MA) llega tarde uno de cada seis pedidos. Río de Janeiro es el caso llamativo: con un tiempo de entrega parecido al de Santa Catarina (15 días), llega tarde el 12 % frente al 8 %, así que allí el retraso no se explica solo por la distancia.
@@ -125,6 +129,8 @@ limit 10
 ```
 
 </details>
+
+![Consulta 2 en DBeaver sobre el Gold del replay completo: el SQL arriba y su resultado abajo](../assets/consultas/02_entregas_tardias_por_estado.png)
 
 ## 3. ¿Cuánto castiga el cliente un retraso en la entrega?
 
@@ -186,6 +192,8 @@ order by t.retraso
 
 </details>
 
+![Consulta 3 en DBeaver sobre el Gold del replay completo: el SQL arriba y su resultado abajo](../assets/consultas/03_resenas_segun_retraso.png)
+
 ## 4. ¿Qué categorías de producto generan más ingresos?
 
 Ninguna categoría pasa del 10 % de los ingresos: es un catálogo muy repartido. Salud y belleza encabeza, y relojes y regalos tiene un ticket mucho más alto: más ingresos que cama, mesa y baño con 40 % menos pedidos.
@@ -225,6 +233,8 @@ limit 10
 ```
 
 </details>
+
+![Consulta 4 en DBeaver sobre el Gold del replay completo: el SQL arriba y su resultado abajo](../assets/consultas/04_categorias_con_mas_ingresos.png)
 
 ## 5. ¿Qué cambiaría si `dim_cliente` guardara solo la dirección actual?
 
@@ -288,3 +298,5 @@ order by abs(diferencia) desc
 ```
 
 </details>
+
+![Consulta 5 en DBeaver sobre el Gold del replay completo: el SQL arriba y su resultado abajo](../assets/consultas/05_ventas_segun_direccion_historica.png)

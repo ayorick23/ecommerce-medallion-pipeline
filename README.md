@@ -224,7 +224,7 @@ Agradecemos a esta plataforma por facilitar el acceso a esta información para f
 
 ## Caso de estudio
 
-Para un resumen del proyecto orientado a quien lo evalúa (problema, decisiones clave, los bugs que encontraron las pruebas, resultados y cómo se trabajó con Claude Code) ver [`docs/CASE_STUDY.md`](docs/CASE_STUDY.md).
+Para un resumen del proyecto orientado a quien lo evalúa (problema, decisiones clave, los bugs que encontraron las pruebas, resultados, capturas del sistema en funcionamiento y cómo se trabajó con Claude Code) ver [`docs/CASE_STUDY.md`](docs/CASE_STUDY.md).
 
 ## Licencia
 

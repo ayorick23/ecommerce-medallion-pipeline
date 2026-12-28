@@ -220,7 +220,7 @@ docker compose -p medallion-replay -f docker-compose.yml -f docker-compose.repla
 
 **Replay completo en números** (2026-12-06, Docker Desktop sobre Windows): 774 corridas en `success` sin un solo reintento, en 6 h 09 min (de 18 s por día al principio a 34 s al final, a medida que crece Gold). Silver y Gold terminan en el último día, y Gold es idéntico, fila por fila, al construido con full refresh. El replay encontró además un bug que los tests no veían: el primer día de Olist no tiene reviews y Silver lo tomaba por "Bronze no ingerido" (ADR 0043).
 
-![Vista Grid de Airflow después del replay: las tasks bronze, silver y gold de cada día en success](assets/case-study/airflow-grid-replay.png)
+![Vista Grid de Airflow después del replay: las tasks bronze, silver y gold de cada día en success](assets/case-study/screenshot-airflow-grid.png)
 
 ## Variables de entorno
 
