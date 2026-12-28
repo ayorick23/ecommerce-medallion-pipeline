@@ -732,6 +732,28 @@ minutos para decidir si le interesa tu perfil.
   ensayo con Docker si se considera necesario por el cambio del README, y el
   cierre.
 
+**Cerrada (2026-12-28):** se cumplieron los 5 puntos.
+
+- **Capturas:** las cinco consultas se tomaron en DBeaver, en solo lectura
+  sobre el Gold del replay completo, y están enlazadas en
+  `docs/consultas/README.md`.
+- **Caso de estudio:** suma la vista Grid y la vista Graph de Airflow, el
+  linaje de dbt, un run de la CI, los contenedores en Docker Desktop y la
+  consulta de reseñas.
+- **Estándar entre proyectos:** las capturas siguen el nombre
+  `screenshot-*` de `telco-churn-mlops`, y el README ya tenía sus mismas
+  secciones.
+- **Portafolio:** el caso de estudio de `dereckmendez.com` pasó de borrador
+  a publicado, con las mismas capturas.
+- **Ensayo con Docker:** no se repitió, por decisión conjunta. El cambio del
+  README fue de estructura y documentación, no del compose ni del
+  `Dockerfile`. El inicio rápido se probó en un clon limpio, y el stack de
+  Airflow se vio sano al tomar las capturas.
+
+**Nota para después:** si se toca el inicio rápido del README o
+`docs/operacion.md`, el ensayo desde cero vuelve a ser obligatorio
+(`CLAUDE.md`).
+
 ---
 
 ## Decisiones abiertas — resueltas en Fase 1
